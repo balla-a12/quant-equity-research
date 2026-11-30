@@ -1,6 +1,6 @@
 # Quant Equity Research: Alternative-Data Conviction Signals
 
-A research pipeline that builds equity-conviction signals from congressional trades, government contracts, lobbying activity, and off-exchange volume, measures their edge with a look-ahead-free backtest, and surfaces the results in a deployable dashboard.
+A research pipeline that builds equity-conviction signals from congressional trades, insider purchases, 13F institutional changes, lobbying activity, off-exchange volume, WallStreetBets attention, and patent momentum, measures their edge with a look-ahead-free backtest, and surfaces the results in a deployable dashboard.
 
 [![Open in Streamlit](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://quant-equity-research-n3yujymrsmhf5cuiu2dark.streamlit.app/)
 
@@ -45,7 +45,14 @@ Each dataset becomes a cross-sectional $0$–$100$ score.
 - **Lobbying** — spend, acceleration, and issue breadth.
 - **Off-exchange volume** — dark-pool short ratio and footprint, used as a present-day confirming signal.
 
-A composite blends the four and rewards names corroborated across datasets, since a security absent from a signal contributes zero to that term.
+Quiver's Trader tier adds four more (notebook `09`):
+
+- **Insider purchases (Form 4)** — open-market buys only, keyed on the filing date: cluster breadth (distinct insiders), role (C-suite above director), conviction (shares bought relative to the stake held after), and dollar value. Insider selling is ignored, since it is mostly diversification and tax driven.
+- **13F changes** — breadth of funds adding against trimming, new positions, and net shares, keyed on the filing date.
+- **WallStreetBets attention** — the jump in this week's mention rate against the prior month's, plus the level. Scored both as a small composite input and as its own 1–5 day strategy.
+- **Patent momentum** — innovation-intensity level and its 90-day change.
+
+The v1 composite (notebooks `06`–`08`) is a weighted sum where an absent signal scores zero, which `06` showed dilutes selective signals. The Trader-tier composite is **coverage-adjusted**: a weighted mean over the signals that cover each name, times $c^{1/2}$ for covered weight $c$, so breadth still earns a bonus without drowning a strong single reading. Government contracts stay out of the blend after their negative IC and appear as context.
 
 ### Backtest
 
@@ -57,6 +64,10 @@ The engine measures a signal three complementary ways.
 
 Forward returns key on disclosure dates, and the equity curves use non-overlapping holds so the tradeable numbers reflect capital that could actually be deployed.
 
+### Weighting the blend out of sample
+
+Notebook `09` measures each signal's IC with an overlap-adjusted t-statistic (effective sample $n \times 5/h$ for weekly rebalances and an $h$-day hold), fits evidence weights on the first half of the sample with 50/50 shrinkage toward a literature prior, and compares both weightings on the untouched second half. The winner is written to `config/composite_weights.json`, which the dashboard reads; with no file it falls back to the prior.
+
 ### Dynamic member-skill weighting
 
 Each member's realized edge is estimated from the excess forward return of their matured buys, then shrunk toward zero with an empirical-Bayes weight $n / (n + k)$ so a thin record earns little influence. The estimate is re-fit at every rebalance date using only trades whose holding window has already closed, which keeps the walk-forward evaluation honest.
@@ -64,11 +75,12 @@ Each member's realized edge is estimated from the excess forward return of their
 ## Repository layout
 
 ```
-src/quant_research/     installable package: ingestion, enrichment, signals, backtest, member_skill
+src/quant_research/     installable package: ingestion, enrichment, signals, backtest (engine + IC harness), member_skill
+config/                 composite_weights.json written by notebook 09 (fitted weights + evidence)
 dashboard/              Streamlit app: app.py, panels.py, requirements.txt
 reference_data/         member net-worth reference table
-tests/                  unit tests for ingestion, enrichment, and the backtest engine
-01-08 notebooks         the research narrative, from signal construction to the dashboard
+tests/                  unit tests for ingestion, signals, the backtest engine and harness, and the dashboard data layer
+01-09 notebooks         the research narrative, from signal construction to the dashboard
 ```
 
 | Notebook | Focus |
@@ -79,10 +91,11 @@ tests/                  unit tests for ingestion, enrichment, and the backtest e
 | `06` | Composite scorer and the honest backtest |
 | `07` | Optimizations: score-ranked universe, $\beta/\alpha$ split, high-conviction and dynamic member-skill congress |
 | `08` | Conviction dashboard |
+| `09` | Trader-tier signals: per-signal IC, WSB short-horizon strategy, coverage-adjusted blend, out-of-sample weights |
 
 ## Dashboard
 
-A Streamlit app that shows today's composite ranking with its per-signal breakdown, the trending names in each dataset, the member-skill leaderboard, and the validated backtest evidence with its caveats attached. It runs on bundled mock data with no key, and a Quiver token switches it to live.
+A Streamlit app that shows today's coverage-adjusted composite ranking with its per-signal breakdown, a WallStreetBets surge panel for the short-horizon strategy, the trending names in each dataset, the member-skill leaderboard, and the validated backtest evidence with its caveats attached. It runs on bundled mock data with no key, and a Quiver token switches it to live.
 
 ```bash
 pip install -r dashboard/requirements.txt
@@ -103,7 +116,7 @@ The package runs in mock mode with no credentials, so every notebook and the das
 
 ## Data source
 
-[Quiver Quantitative](https://www.quiverquant.com/) alternative-data API, covering congressional trading, government contracts, lobbying, and off-exchange short volume. The Hobbyist tier covers these four datasets; insider and institutional signals sit on higher tiers and are noted as future work.
+[Quiver Quantitative](https://www.quiverquant.com/) alternative-data API. The Hobbyist tier covers congressional trading, government contracts, lobbying, and off-exchange short volume; the Trader tier adds Form 4 insider filings, 13F changes, WallStreetBets mentions, and patent momentum. The live Form 4 feed contains some transaction dates years after their filing dates, so the client drops rows whose filing lag is negative or above a year, and notebook `09` reports how many.
 
 ## Limitations and honest framing
 
@@ -111,7 +124,8 @@ As standalone systematic alpha, the signals are marginal: information coefficien
 
 ## Future work
 
-- Add insider (Form 4) and institutional 13F signals on a higher Quiver tier.
+- Report notebook `09`'s live-data results here once the first full run is in.
+- Cost-adjust the WSB surge strategy with realistic spreads for small, volatile names.
 - Extend the dynamic member-skill model with a characteristic-based learner for members with thin records.
 - Condition the event study on political and market regimes.
 

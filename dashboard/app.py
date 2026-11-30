@@ -1,7 +1,8 @@
 """Alternative-data conviction dashboard.
 
-A monitoring and idea-generation view over the congressional, government-contract,
-lobbying, and off-exchange signals, with the backtest evidence attached so every number
+A monitoring and idea-generation view over congressional trades, insider purchases,
+13F changes, lobbying, off-exchange volume, WallStreetBets attention, and patent momentum
+(government contracts shown as context), with the backtest evidence attached so every number
 carries its own calibration. Runs on mock data with no key; set a Quiver token to go live.
 
     streamlit run dashboard/app.py
@@ -32,6 +33,11 @@ def get_ranking(use_live):
     return panels.composite_ranking(panels.build_client(use_live, _token()))
 
 
+@st.cache_data(show_spinner="Reading WallStreetBets attention...")
+def get_wsb(use_live):
+    return panels.wsb_surges(panels.build_client(use_live, _token()))
+
+
 @st.cache_data(show_spinner="Scanning datasets...")
 def get_trending(use_live):
     return panels.trending_by_signal(panels.build_client(use_live, _token()))
@@ -52,19 +58,27 @@ if live and not _token():
     live = False
 st.sidebar.caption("Mode: " + ("live" if live else "mock"))
 st.sidebar.markdown("---")
-st.sidebar.caption("Signals: congressional trades, government contracts, lobbying, "
-                   "off-exchange volume. Blended into a 0-100 conviction score.")
+cfg = panels.load_config()
+st.sidebar.caption("Blend weights " + ("fitted out of sample in notebook 09"
+                   if cfg.get("source") == "evidence" else "from the literature prior")
+                   + f" ({cfg.get('method', 'coverage_adjusted').replace('_', ' ')}):")
+st.sidebar.dataframe(pd.Series(cfg["weights"], name="weight").sort_values(ascending=False)
+                     .round(3).to_frame(), width='stretch')
+st.sidebar.caption("Insider purchases file within 2 days; congressional trades disclose "
+                   "up to 45 days late. Government contracts are context only.")
 
 # ---- header -----------------------------------------------------------------
 st.title("Alternative-Data Conviction Dashboard")
 st.markdown(
-    "A research and idea-generation view over four alternative-data signals. Scores rank "
+    "A research and idea-generation view over seven alternative-data signals. Scores rank "
     "names by corroborated activity, and the backtest evidence below states how much weight "
     "each ranking has earned. Read it as a calibrated watchlist that surfaces where to look, "
     "with the honest measurement kept in view.")
 
 ranking = get_ranking(live)
+wsb = get_wsb(live)
 trending = get_trending(live)
+sig_ic, wsb_ic, _ = panels.signal_evidence(cfg)
 board, n_members, n_buys = get_board(live)
 variants, decomp, caveats = panels.backtest_evidence()
 
@@ -72,18 +86,41 @@ variants, decomp, caveats = panels.backtest_evidence()
 st.header("Composite conviction ranking")
 left, right = st.columns([3, 2])
 with left:
-    cols = ["congress", "gov_contracts", "lobbying", "off_exchange", "n_signals", "score"]
-    st.dataframe(ranking[cols].head(15).round(1), width='stretch')
+    cols = [c for c in ["insider", "congress", "inst_13f", "lobbying", "off_exchange", "wsb",
+                        "patents", "coverage", "score", "gov_contracts (context)"] if c in ranking]
+    st.dataframe(ranking[cols].head(15).round(2), width='stretch')
 with right:
     top = ranking.head(12).iloc[::-1]
     fig = go.Figure()
-    for name, w in panels.PARTS.items():
-        fig.add_bar(y=top.index, x=top[name].fillna(0) * w, name=name, orientation="h")
+    for name, w in sorted(cfg["weights"].items(), key=lambda kv: -kv[1]):
+        if name in top:
+            fig.add_bar(y=top.index, x=top[name].fillna(0) * w, name=name, orientation="h")
     fig.update_layout(barmode="stack", height=420, margin=dict(l=0, r=0, t=10, b=0),
                       xaxis_title="weighted contribution", legend=dict(orientation="h", y=-0.15))
     st.plotly_chart(fig, width='stretch')
 st.caption("A tall bar built from several colors is a name corroborated across datasets. "
-           "Absent signals contribute zero, so the score rewards breadth.")
+           "The score averages over the signals that cover each name, then applies a modest "
+           "bonus for coverage, so a strong reading in one dataset isn't diluted by the others.")
+
+# ---- WSB short-horizon ------------------------------------------------------
+st.header("WallStreetBets attention surges")
+st.markdown("A separate short-horizon strategy with 1–5 day holds. Attention spikes tend to lift "
+            "prices briefly and then fade, so these names are trades to time, and they carry a "
+            "small weight in the monthly composite above.")
+a, b = st.columns([3, 2])
+with a:
+    if len(wsb):
+        st.dataframe(wsb, width='stretch')
+    else:
+        st.info("No names cleared the minimum mention count this week.")
+with b:
+    if len(wsb_ic):
+        st.caption("Notebook 09 IC by holding period (daily rebalances)")
+        st.dataframe(wsb_ic.round(4), width='stretch')
+    else:
+        st.caption("Run notebook 09 to attach the short-horizon backtest here.")
+st.caption("Surge = log ratio of this week's daily mention rate to the prior month's. "
+           "Turnover is high, so spreads and commissions weigh heavily on this strategy.")
 
 # ---- trending ---------------------------------------------------------------
 st.header("Trending by dataset")
@@ -104,6 +141,12 @@ else:
 
 # ---- backtest evidence ------------------------------------------------------
 st.header("Backtest evidence")
+if len(sig_ic):
+    st.subheader("Per-signal 21-day IC (notebook 09)")
+    st.dataframe(sig_ic.round(4), width='stretch')
+    st.caption("t-statistics are overlap-adjusted for weekly rebalances with a 21-day hold. "
+               "Below 1 reads as noise; around 2 is worth taking seriously.")
+st.subheader("Congress variants and the beta decomposition (notebook 07)")
 st.markdown("Validated on the score-ranked universe over 2022 onward, weekly rebalances, "
             "walk-forward. The dynamic member-skill variant is the adopted configuration.")
 st.dataframe(variants, width='stretch')

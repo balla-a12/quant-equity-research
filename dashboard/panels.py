@@ -13,10 +13,30 @@ from quant_research.signals.congress import CongressSignal
 from quant_research.signals.govcontracts import GovContractsSignal
 from quant_research.signals.lobbying import LobbyingSignal
 from quant_research.signals.offexchange import OffExchangeSignal
-from quant_research.signals.composite import CompositeSignal
+from quant_research.signals.composite import CompositeSignal, TRADER_WEIGHTS
+from quant_research.signals.insider import InsiderSignal
+from quant_research.signals.institutional import InstitutionalSignal
+from quant_research.signals.wsb import WSBAttentionSignal
+from quant_research.signals.patents import PatentSignal
 from quant_research.signals.member_skill import precompute_buy_returns, member_skill
+import json
+import os
 
 PARTS = {"congress": 0.40, "gov_contracts": 0.30, "lobbying": 0.20, "off_exchange": 0.10}
+WEIGHTS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "config",
+                            "composite_weights.json")
+CONTEXT_ONLY = ["gov_contracts"]   # anti-predictive in notebook 06; shown, never blended
+
+
+def load_config(path=WEIGHTS_PATH):
+    """Weights fitted out of sample by notebook 09, falling back to the literature prior."""
+    try:
+        with open(path) as f:
+            cfg = json.load(f)
+        cfg["weights"] = {k: float(v) for k, v in cfg["weights"].items()}
+        return cfg
+    except (OSError, ValueError, KeyError):
+        return {"weights": dict(TRADER_WEIGHTS), "method": "coverage_adjusted", "source": "prior"}
 
 
 def build_client(use_live, token=None, mock_history_days=600):
@@ -24,18 +44,42 @@ def build_client(use_live, token=None, mock_history_days=600):
             else QuiverClient(mock=True, mock_history_days=mock_history_days))
 
 
-def load_signals(client):
-    return {"congress": CongressSignal(client),
-            "gov_contracts": GovContractsSignal(client),
-            "lobbying": LobbyingSignal(client),
-            "off_exchange": OffExchangeSignal(client)}
+def load_signals(client, trader=True):
+    out = {"congress": CongressSignal(client),
+           "gov_contracts": GovContractsSignal(client),
+           "lobbying": LobbyingSignal(client),
+           "off_exchange": OffExchangeSignal(client)}
+    if trader:
+        out.update({"insider": InsiderSignal(client),
+                    "inst_13f": InstitutionalSignal(client),
+                    "wsb": WSBAttentionSignal(client),
+                    "patents": PatentSignal(client)})
+    return out
 
 
-def composite_ranking(client):
-    """Today's blended conviction ranking across all four signals."""
+def composite_ranking(client, config=None):
+    """Today's coverage-adjusted conviction ranking, weighted by the notebook 09 config.
+
+    Government contracts stay out of the blend and appear as a context column.
+    """
+    cfg = config or load_config()
     signals = load_signals(client)
-    live = CompositeSignal(signals).compute()
-    return live
+    blend = {k: v for k, v in signals.items() if k in cfg["weights"] and k not in CONTEXT_ONLY}
+    ranked = CompositeSignal(blend, cfg["weights"], method=cfg.get("method", "coverage_adjusted")
+                             ).compute()
+    gov = signals["gov_contracts"].compute()
+    if len(gov):
+        ranked["gov_contracts (context)"] = gov["score"].reindex(ranked.index)
+    return ranked
+
+
+def wsb_surges(client, n=12):
+    """Names whose WallStreetBets mentions jumped this week, for the short-horizon view."""
+    r = WSBAttentionSignal(client).compute()
+    if not len(r):
+        return r
+    keep = [c for c in ["recent_mentions", "attention_surge", "attention_level", "score"] if c in r]
+    return r[keep].head(n).round(2)
 
 
 def trending_by_signal(client, n=8):
@@ -89,6 +133,16 @@ def member_leaderboard(client, use_live=False, price_n=250, horizon=21, top=8):
     mult = mult.sort_values(ascending=False)
     board = pd.concat([mult.head(top), mult.tail(top)]).round(2).to_frame("skill multiplier")
     return board, len(mult), len(br)
+
+
+def signal_evidence(config=None):
+    """Per-signal IC table and WSB short-horizon ICs from notebook 09, if it has run."""
+    cfg = config or load_config()
+    ic = pd.DataFrame(cfg.get("signal_ic_21d", {})).T
+    wsb = pd.DataFrame(cfg.get("wsb_short_horizon", {})).T
+    if len(wsb):
+        wsb.index = [f"{h}d hold" for h in wsb.index]
+    return ic, wsb, cfg
 
 
 def backtest_evidence():

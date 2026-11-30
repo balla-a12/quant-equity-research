@@ -115,26 +115,165 @@ class QuiverClient:
         })
         return out
 
-    # ---- Insider transactions -------------------------------------------
-    def insider_trades(self):
-        raw = (mock_data.mock_insiders() if self.mock
-               else self._api.insiders())
+    # ---- Live REST helper (endpoints the quiverquant package does not wrap) ----
+    _BASE = "https://api.quiverquant.com/beta/"
+
+    def _get(self, slug, params=None):
+        """GET a Quiver endpoint directly and return a DataFrame.
+
+        A reply that is a string rather than a list of records (an auth, tier, or
+        rate-limit message) raises with that message, so a missing subscription reads
+        plainly instead of failing deep inside pandas.
+        """
+        import requests
+        r = requests.get(self._BASE + slug, headers=self._api.headers,
+                         params=params or {}, timeout=60)
+        data = r.json()
+        if not isinstance(data, list):
+            raise RuntimeError(f"{slug}: non-tabular reply ({str(data)[:160]})")
+        return pd.DataFrame(data)
+
+    def _per_ticker(self, slug_fmt, tickers, label):
+        """Concatenate a per-ticker historical endpoint across a list of tickers."""
+        frames = []
+        for t in tickers:
+            try:
+                df = self._fetch_live(lambda t=t: self._get(slug_fmt.format(t=t)), label,
+                                      retries=2, backoff=1.0)
+                if "Ticker" not in df.columns:
+                    df["Ticker"] = t
+                frames.append(df)
+            except RuntimeError:
+                continue                       # names with no history are skipped
+        return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+
+    # ---- Insider transactions (Form 4) ------------------------------------
+    def insider_trades(self, tickers=None):
+        """Form 4 transactions. Pass ``tickers`` for per-name history (backtests);
+        omit for the live market-wide feed."""
+        if self.mock:
+            raw = mock_data.mock_insiders(history_days=max(self.mock_history_days, 120))
+        elif tickers:
+            raw = self._per_ticker("live/insiders?ticker={t}", tickers, "insiders")
+        else:
+            raw = self._fetch_live(lambda: self._get("live/insiders"), "insiders")
         return self._normalize_insiders(raw)
 
     def _normalize_insiders(self, df):
+        """Map the Form 4 feed onto the internal schema and drop impossible dates.
+
+        The live feed carries some transaction dates years in the future while the
+        filing date is plausible, so the signal keys on ``file_date``, which is also the
+        date the trade became public and therefore the look-ahead-safe choice. Rows whose
+        transaction date falls after the filing date or more than a year before it are
+        dropped as corrupt; the count is kept in ``attrs`` for the data-quality report.
+        """
         df = df.copy()
-        code_map = {"P": "Purchase", "S": "Sale"}
+        code = self._col(df, "TransactionCode", "transaction_type", "Code").astype(str).str.upper()
         out = pd.DataFrame({
-            "ticker": df["Ticker"].str.upper(),
-            "transaction_date": pd.to_datetime(df["Date"]),
-            "insider_name": df["Name"],
-            "title": df["Title"],
-            "transaction_type": df["TransactionCode"].map(code_map).fillna("Other"),
-            "shares": df["Shares"].astype(int),
-            "price_per_share": df["PricePerShare"].astype(float),
+            "ticker": self._col(df, "Ticker", "ticker").astype(str).str.upper(),
+            "transaction_date": pd.to_datetime(self._col(df, "Date", "date", "TransactionDate"),
+                                               errors="coerce"),
+            "file_date": pd.to_datetime(self._col(df, "fileDate", "file_date", "FileDate",
+                                                  "uploaded", "Uploaded"), errors="coerce"),
+            "insider_name": self._col(df, "Name", "owner", "Owner"),
+            "title": self._col(df, "officerTitle", "officer_title", "Title", default=None),
+            "is_officer": self._col(df, "isOfficer", "is_officer", default=False).fillna(False).astype(bool),
+            "is_director": self._col(df, "isDirector", "is_director", default=False).fillna(False).astype(bool),
+            "code": code,
+            "shares": pd.to_numeric(self._col(df, "Shares", "shares", default=0), errors="coerce").fillna(0),
+            "price_per_share": pd.to_numeric(self._col(df, "PricePerShare", "price", default=0),
+                                             errors="coerce").fillna(0),
+            "shares_owned_after": pd.to_numeric(self._col(df, "SharesOwnedFollowing",
+                                                          "shares_owned_after", default=0),
+                                                errors="coerce").fillna(0),
         })
+        out["file_date"] = out["file_date"].fillna(out["transaction_date"])
+        out["transaction_type"] = out["code"].map({"P": "Purchase", "S": "Sale"}).fillna("Other")
         out["value"] = (out["shares"] * out["price_per_share"]).round(2)
-        return out
+        lag = (out["file_date"] - out["transaction_date"]).dt.days
+        bad = out["file_date"].isna() | (lag < 0) | (lag > 365)
+        clean = out[~bad].reset_index(drop=True)
+        clean.attrs["dropped_bad_dates"] = int(bad.sum())
+        return clean
+
+    # ---- 13F position changes ----------------------------------------------
+    def inst_13f_changes(self, tickers=None):
+        """Quarterly institutional position changes from 13F filings."""
+        if self.mock:
+            raw = mock_data.mock_13f_changes(history_days=max(self.mock_history_days, 400))
+        elif tickers:
+            raw = self._per_ticker("live/sec13fchanges?ticker={t}", tickers, "13F changes")
+        else:
+            raw = self._fetch_live(lambda: self._get("live/sec13fchanges"), "13F changes")
+        return self._normalize_13f(raw)
+
+    def _normalize_13f(self, df):
+        """Keys on the filing date, since a quarter's holdings are public only once
+        filed (~45 days after quarter end). If the feed lacks an explicit change column,
+        the change is rebuilt as the quarter-over-quarter difference per fund and ticker."""
+        df = df.copy()
+        out = pd.DataFrame({
+            "ticker": self._col(df, "Ticker", "ticker", "Symbol", "symbol").astype(str).str.upper(),
+            "fund": self._col(df, "Fund", "Owner", "owner", "Filer", "Name"),
+            "report_period": pd.to_datetime(self._col(df, "ReportPeriod", "report_period",
+                                                      "Period", "period"), errors="coerce"),
+            "file_date": pd.to_datetime(self._col(df, "Date", "date", "FilingDate", "filer_date",
+                                                  "Filed"), errors="coerce"),
+            "shares": pd.to_numeric(self._col(df, "Shares", "shares", default=0), errors="coerce").fillna(0),
+            "value": pd.to_numeric(self._col(df, "Value", "value", default=0), errors="coerce").fillna(0),
+        })
+        chg = None
+        for name in ("Change", "ChangeInShares", "SharesChange", "change", "Delta"):
+            if name in df.columns:
+                chg = pd.to_numeric(df[name], errors="coerce").fillna(0)
+                break
+        if chg is None:
+            out = out.sort_values(["fund", "ticker", "report_period"])
+            chg = out.groupby(["fund", "ticker"]).shares.diff().fillna(out.shares)
+        out["change"] = chg.values if hasattr(chg, "values") else chg
+        out["file_date"] = out["file_date"].fillna(out["report_period"] + pd.Timedelta(days=45))
+        return out.dropna(subset=["file_date"]).reset_index(drop=True)
+
+    # ---- WallStreetBets attention ------------------------------------------
+    def wsb_mentions(self, tickers=None):
+        """Daily WallStreetBets mention counts per ticker."""
+        if self.mock:
+            raw = mock_data.mock_wsb(history_days=max(self.mock_history_days, 200))
+        elif tickers:
+            raw = self._per_ticker("historical/wallstreetbets/{t}", tickers, "WSB")
+        else:
+            raw = self._fetch_live(lambda: self._get("historical/wallstreetbets"), "WSB")
+        df = raw.copy()
+        return pd.DataFrame({
+            "ticker": self._col(df, "Ticker", "ticker").astype(str).str.upper(),
+            "date": pd.to_datetime(self._col(df, "Date", "date", "Time"), errors="coerce"),
+            "mentions": pd.to_numeric(self._col(df, "Mentions", "Count", "mentions", default=0),
+                                      errors="coerce").fillna(0),
+        }).dropna(subset=["date"]).reset_index(drop=True)
+
+    # ---- Patent momentum ----------------------------------------------------
+    def patent_momentum(self, date_from="20200101"):
+        """Patent-momentum readings for all tickers since ``date_from`` (YYYYMMDD)."""
+        if self.mock:
+            raw = mock_data.mock_patent_momentum(history_days=max(self.mock_history_days, 400))
+        else:
+            raw = self._fetch_live(lambda: self._get("live/patentmomentum",
+                                                     {"date_from": date_from}), "patents")
+        df = raw.copy()
+        mom = None
+        for name in ("Momentum", "PatentMomentum", "momentum", "Value", "Score"):
+            if name in df.columns:
+                mom = pd.to_numeric(df[name], errors="coerce")
+                break
+        if mom is None:                         # fall back to the first numeric column
+            num = df.select_dtypes("number")
+            mom = num.iloc[:, 0] if num.shape[1] else pd.Series(0.0, index=df.index)
+        return pd.DataFrame({
+            "ticker": self._col(df, "Ticker", "ticker").astype(str).str.upper(),
+            "date": pd.to_datetime(self._col(df, "Date", "date"), errors="coerce"),
+            "momentum": mom,
+        }).dropna(subset=["date", "momentum"]).reset_index(drop=True)
 
     # ---- Government contracts --------------------------------------------
     def gov_contracts(self):
