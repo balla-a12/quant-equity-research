@@ -6,10 +6,13 @@ and returns it normalized into a consistent internal schema. The rest of the
 project depends only on that internal schema, so nothing downstream needs to
 know or care whether the data came from the live API or the mock source.
 """
+import logging
 import re
 import pandas as pd
 
 from . import mock_data
+
+logger = logging.getLogger(__name__)
 
 
 def _parse_range(text):
@@ -240,17 +243,30 @@ class QuiverClient:
         """Daily WallStreetBets mention counts per ticker."""
         if self.mock:
             raw = mock_data.mock_wsb(history_days=max(self.mock_history_days, 200))
-        elif tickers:
-            raw = self._per_ticker("historical/wallstreetbets/{t}", tickers, "WSB")
         else:
-            raw = self._fetch_live(lambda: self._get("historical/wallstreetbets"), "WSB")
+            # The historical endpoint stopped updating in Feb 2025 on the first live run;
+            # the live endpoint carries recent days, so both are pulled and de-duplicated.
+            hist = (self._per_ticker("historical/wallstreetbets/{t}", tickers, "WSB") if tickers
+                    else self._fetch_live(lambda: self._get("historical/wallstreetbets"), "WSB"))
+            try:
+                recent = self._get("live/wallstreetbets")
+                if tickers and len(recent):
+                    recent = recent[self._col(recent, "Ticker", "ticker").astype(str).str.upper()
+                                    .isin([t.upper() for t in tickers])]
+            except Exception as e:
+                logger.warning("live WSB pull failed (%s); historical only", e)
+                recent = pd.DataFrame()
+            raw = pd.concat([hist, recent], ignore_index=True)
         df = raw.copy()
-        return pd.DataFrame({
+        out = pd.DataFrame({
             "ticker": self._col(df, "Ticker", "ticker").astype(str).str.upper(),
             "date": pd.to_datetime(self._col(df, "Date", "date", "Time"), errors="coerce"),
             "mentions": pd.to_numeric(self._col(df, "Mentions", "Count", "mentions", default=0),
                                       errors="coerce").fillna(0),
-        }).dropna(subset=["date"]).reset_index(drop=True)
+        }).dropna(subset=["date"])
+        out["date"] = out["date"].dt.normalize()
+        return (out.groupby(["ticker", "date"], as_index=False).mentions.max()
+                .sort_values(["ticker", "date"]).reset_index(drop=True))
 
     # ---- Patent momentum ----------------------------------------------------
     def patent_momentum(self, date_from="20200101"):
@@ -258,8 +274,23 @@ class QuiverClient:
         if self.mock:
             raw = mock_data.mock_patent_momentum(history_days=max(self.mock_history_days, 400))
         else:
-            raw = self._fetch_live(lambda: self._get("live/patentmomentum",
-                                                     {"date_from": date_from}), "patents")
+            raw = self._fetch_live(lambda: self._get(
+                "live/patentmomentum",
+                {"date_from": date_from, "date_to": pd.Timestamp.today().strftime("%Y%m%d")}),
+                "patents")
+            dates = pd.to_datetime(self._col(raw, "Date", "date"), errors="coerce")
+            if dates.nunique() <= 1:
+                # The first live run returned a single snapshot at date_from, so build the
+                # history from one call per month-start instead.
+                frames = []
+                for d in pd.date_range(pd.Timestamp(date_from), pd.Timestamp.today(), freq="MS"):
+                    try:
+                        frames.append(self._get("live/patentmomentum",
+                                                {"date_from": d.strftime("%Y%m%d"),
+                                                 "date_to": d.strftime("%Y%m%d")}))
+                    except Exception as e:
+                        logger.warning("patent momentum %s failed: %s", d.date(), e)
+                raw = pd.concat(frames, ignore_index=True) if frames else raw
         df = raw.copy()
         mom = None
         for name in ("Momentum", "PatentMomentum", "momentum", "Value", "Score"):
