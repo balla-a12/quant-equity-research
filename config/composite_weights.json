@@ -1,0 +1,75 @@
+{
+  "weights": {
+    "congress": 0.26,
+    "insider": 0.32,
+    "inst_13f": 0.15,
+    "wsb": 0.07,
+    "patents": 0.05,
+    "off_exchange": 0.07
+  },
+  "method": "coverage_adjusted",
+  "source": "prior",
+  "fit_window": [
+    "2022-01-14",
+    "2024-06-14"
+  ],
+  "test_window": [
+    "2024-06-21",
+    "2026-11-27"
+  ],
+  "oos_ic": {
+    "prior weights": -0.0022,
+    "evidence weights": -0.0236
+  },
+  "signal_ic_21d": {
+    "congress": {
+      "mean_ic": 0.0204,
+      "ic_t_overlap_adj": 1.0838,
+      "ic_pos_share": 0.56
+    },
+    "insider": {
+      "mean_ic": -0.0226,
+      "ic_t_overlap_adj": -0.6968,
+      "ic_pos_share": 0.444
+    },
+    "inst_13f": {
+      "mean_ic": -0.0037,
+      "ic_t_overlap_adj": -0.1822,
+      "ic_pos_share": 0.424
+    },
+    "wsb": {
+      "mean_ic": -0.0028,
+      "ic_t_overlap_adj": -0.1231,
+      "ic_pos_share": 0.4878
+    },
+    "patents": {
+      "mean_ic": NaN,
+      "ic_t_overlap_adj": NaN,
+      "ic_pos_share": NaN
+    }
+  },
+  "wsb_short_horizon": {
+    "1": {
+      "mean_ic": 0.0003,
+      "ic_t_overlap_adj": 0.0437
+    },
+    "3": {
+      "mean_ic": 0.0007,
+      "ic_t_overlap_adj": 0.061
+    },
+    "5": {
+      "mean_ic": -0.0053,
+      "ic_t_overlap_adj": -0.3976
+    },
+    "10": {
+      "mean_ic": -0.0211,
+      "ic_t_overlap_adj": -1.1884
+    },
+    "21": {
+      "mean_ic": -0.0032,
+      "ic_t_overlap_adj": -0.1268
+    }
+  },
+  "data": "live",
+  "generated": "2026-11-30"
+}
