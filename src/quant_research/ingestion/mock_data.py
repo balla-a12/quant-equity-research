@@ -55,18 +55,37 @@ def mock_congress_trading(seed=42, n=180, history_days=40):
     return pd.DataFrame(rows)
 
 
-def mock_insiders(seed=43, n=120):
+def mock_insiders(seed=43, n=None, history_days=120):
+    """Form 4 transactions shaped like Quiver's ``live/insiders`` response.
+
+    Purchases skew toward the hot tickers and toward officers, so cluster and officer
+    features have structure to detect. A handful of rows carry the impossible future
+    transaction dates seen in the live feed, which the normalizer must drop.
+    """
     rng = np.random.default_rng(seed)
+    n = n or max(120, history_days * 2)
     rows = []
     for _ in range(n):
-        ticker = rng.choice(_HOT) if rng.random() < 0.4 else rng.choice(_UNIVERSE)
+        hot = rng.random() < 0.45
+        ticker = rng.choice(_HOT) if hot else rng.choice(_UNIVERSE)
+        code = rng.choice(["P", "S", "M", "A"], p=[0.55, 0.30, 0.10, 0.05] if hot
+                          else [0.30, 0.45, 0.15, 0.10])
+        is_officer = bool(rng.random() < (0.7 if hot else 0.45))
+        title = rng.choice(["CEO", "CFO", "President", "COO", "EVP"]) if is_officer else None
+        filed = _recent(rng, history_days)
+        traded = filed - timedelta(days=int(rng.integers(0, 3)))
+        owned = int(rng.integers(5_000, 2_000_000))
         rows.append({
-            "Ticker": ticker, "Name": f"Insider {rng.integers(1000, 9999)}",
-            "Title": rng.choice(_TITLES), "Date": _recent(rng, 90),
-            "TransactionCode": rng.choice(["P", "S"], p=[0.6, 0.4]),
-            "Shares": int(rng.integers(500, 50000)),
-            "PricePerShare": round(float(rng.uniform(20, 400)), 2),
+            "Ticker": ticker, "Date": traded.isoformat(), "fileDate": filed.isoformat(),
+            "Name": f"Insider {rng.integers(1000, 9999)}",
+            "AcquiredDisposedCode": "A" if code in ("P", "A", "M") else "D",
+            "TransactionCode": code, "Shares": int(rng.integers(500, 60_000)),
+            "PricePerShare": round(float(rng.uniform(15, 400)), 2),
+            "SharesOwnedFollowing": owned, "officerTitle": title,
+            "isDirector": bool(rng.random() < 0.4), "isOfficer": is_officer,
         })
+    for i in range(3):                       # corrupt dates, as observed in the live feed
+        rows[i]["Date"] = (date.today() + timedelta(days=400 * (i + 1))).isoformat()
     return pd.DataFrame(rows)
 
 
@@ -117,4 +136,64 @@ def mock_offexchange(seed=46, history_days=90):
             otc_short = int(otc_total * dpi)
             rows.append({"Ticker": ticker, "Date": d, "OTC_Short": otc_short,
                          "OTC_Total": otc_total, "DPI": round(dpi, 6)})
+    return pd.DataFrame(rows)
+
+
+def mock_13f_changes(seed=47, history_days=400, n_funds=40):
+    """Quarterly 13F position changes shaped like ``live/sec13fchanges``.
+
+    Each fund files ~45 days after quarter end. Hot tickers see more adds than cuts.
+    """
+    rng = np.random.default_rng(seed)
+    funds = [f"Fund {chr(65 + i % 26)}{i}" for i in range(n_funds)]
+    today = pd.Timestamp(date.today())
+    quarters = pd.date_range(end=today, periods=max(2, history_days // 91 + 1), freq="QE")
+    rows = []
+    for qend in quarters:
+        for fund in funds:
+            for ticker in rng.choice(_UNIVERSE, size=int(rng.integers(3, 8)), replace=False):
+                tilt = 0.25 if ticker in _HOT else 0.0
+                change = int(rng.normal(tilt, 1.0) * 50_000)
+                held = int(abs(rng.normal(400_000, 200_000)))
+                new = rng.random() < (0.12 + tilt / 3)
+                filed = qend + pd.Timedelta(days=int(rng.integers(20, 46)))
+                if filed > today:
+                    continue
+                rows.append({"Ticker": ticker, "Fund": fund,
+                             "ReportPeriod": qend.date().isoformat(),
+                             "Date": filed.date().isoformat(),
+                             "Shares": held if not new else abs(change),
+                             "Change": abs(change) if new else change,
+                             "Value": float(held * rng.uniform(20, 400))})
+    return pd.DataFrame(rows)
+
+
+def mock_wsb(seed=48, history_days=200):
+    """Daily WallStreetBets mention counts shaped like ``historical/wallstreetbets``."""
+    rng = np.random.default_rng(seed)
+    days = pd.bdate_range(end=pd.Timestamp(date.today()), periods=history_days)
+    rows = []
+    for t in _UNIVERSE:
+        base = rng.uniform(2, 40) * (2.5 if t in ("NVDA", "PLTR") else 1)
+        lam = base * np.ones(len(days))
+        for _ in range(int(rng.integers(1, 4))):          # attention spikes
+            k = int(rng.integers(0, len(days) - 10))
+            lam[k:k + int(rng.integers(3, 10))] *= rng.uniform(3, 8)
+        for d, m in zip(days, rng.poisson(lam)):
+            rows.append({"Ticker": t, "Date": d.date().isoformat(), "Mentions": int(m)})
+    return pd.DataFrame(rows)
+
+
+def mock_patent_momentum(seed=49, history_days=400):
+    """Monthly patent-momentum readings shaped like ``live/patentmomentum``."""
+    rng = np.random.default_rng(seed)
+    months = pd.date_range(end=pd.Timestamp(date.today()), periods=max(2, history_days // 30),
+                           freq="MS")
+    rows = []
+    for t in _UNIVERSE:
+        level = rng.normal(0, 1) + (0.8 if t in ("NVDA", "GE", "BA", "LMT") else 0)
+        for m in months:
+            level = 0.85 * level + rng.normal(0, 0.4)
+            rows.append({"Ticker": t, "Date": m.date().isoformat(),
+                         "Momentum": round(float(level), 4)})
     return pd.DataFrame(rows)

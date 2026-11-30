@@ -26,3 +26,20 @@ class BaseSignal(ABC):
         if s.empty or s.max() == s.min():
             return pd.Series(0.0, index=s.index)
         return (s - s.min()) / (s.max() - s.min()) * 100.0
+
+    @staticmethod
+    def _norm(s: pd.Series) -> pd.Series:
+        """Min-max a feature onto [0, 1] across the cross-section; flat maps to zeros."""
+        s = s.astype(float)
+        spread = s.max() - s.min()
+        return (s - s.min()) / spread if spread > 0 else s * 0.0
+
+    def _blend(self, feat: pd.DataFrame) -> pd.DataFrame:
+        """Normalize each weighted feature, blend, scale to 0-100, keep the parts."""
+        norm = pd.DataFrame({f: self._norm(feat[f]) for f in self.weights})
+        raw = sum(self.weights[f] * norm[f] for f in self.weights)
+        feat = feat.copy()
+        feat["score"] = self._scale_0_100(raw).round(1)
+        for f in norm.columns:
+            feat[f + "_n"] = norm[f].round(3)
+        return feat.sort_values("score", ascending=False)

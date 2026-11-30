@@ -19,3 +19,6 @@ __pycache__/
 
 # Notebook checkpoints
 .ipynb_checkpoints/
+
+# Notebook 09 pull cache
+data/cache/
