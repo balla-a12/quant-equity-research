@@ -19,6 +19,8 @@ This project tests whether the alternative-data signals behind popular congressi
 - The government-contracts component measured anti-predictive over the window ($\text{IC} = -0.21$), a result the pipeline surfaces and reweights around.
 - Every signal keys on the public disclosure date, keeping the backtest free of look-ahead; the $45$-day disclosure lag caps the achievable short-horizon edge.
 
+- Adding Quiver's Trader-tier datasets (notebook `09`) did not beat congress alone. On the congress universe, insider purchases ($\text{IC} = -0.007$ at 21 days) and 13F changes ($-0.006$) ran slightly negative, the coverage-adjusted blend of everything scored $\text{IC} = -0.019$ ($t = -1.26$), and the WallStreetBets surge strategy showed no edge at 1–21 day holds before its feed stopped in February 2025. The live blend stays congress-led until a Trader-tier weighting beats it out of sample with $t \geq 1$.
+
 **Takeaway:** the signals are marginal as standalone alpha, so the repository's value is a rigorous, look-ahead-free testbed paired with a monitoring dashboard that presents each ranking alongside the evidence that earned it.
 
 ---
@@ -124,7 +126,7 @@ As standalone systematic alpha, the signals are marginal: information coefficien
 
 ## Future work
 
-- Report notebook `09`'s live-data results here once the first full run is in.
+- Report the insider-native universe test (notebook `09`, section A2), which gives Form 4 purchases a fair test on the smaller names insiders actually buy.
 - Cost-adjust the WSB surge strategy with realistic spreads for small, volatile names.
 - Extend the dynamic member-skill model with a characteristic-based learner for members with thin records.
 - Condition the event study on political and market regimes.

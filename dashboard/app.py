@@ -104,9 +104,9 @@ st.caption("A tall bar built from several colors is a name corroborated across d
 
 # ---- WSB short-horizon ------------------------------------------------------
 st.header("WallStreetBets attention surges")
-st.markdown("A separate short-horizon strategy with 1–5 day holds. Attention spikes tend to lift "
-            "prices briefly and then fade, so these names are trades to time, and they carry a "
-            "small weight in the monthly composite above.")
+st.markdown("Tested in notebook 09 as a separate 1–21 day strategy. Through Feb 2025, when "
+            "Quiver's feed stopped, it showed no edge at any holding period (top-decile CAGR −2% "
+            "with beta 1.3), so it is shown for monitoring only and carries no weight in the blend.")
 a, b = st.columns([3, 2])
 with a:
     if len(wsb):

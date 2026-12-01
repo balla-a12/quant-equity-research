@@ -73,6 +73,15 @@ def composite_ranking(client, config=None):
     return ranked
 
 
+def wsb_last_date(client):
+    """Latest day in the WallStreetBets feed; Quiver's history ended in Feb 2025."""
+    try:
+        d = client.wsb_mentions().date.max()
+        return None if pd.isna(d) else d
+    except Exception:
+        return None
+
+
 def wsb_surges(client, n=12):
     """Names whose WallStreetBets mentions jumped this week, for the short-horizon view."""
     r = WSBAttentionSignal(client).compute()
