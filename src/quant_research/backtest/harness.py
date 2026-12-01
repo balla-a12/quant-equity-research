@@ -56,18 +56,23 @@ def split_dates(dates, frac=0.5):
     return dates[:k], dates[k:]
 
 
-def evidence_weights(ic, prior, shrink=0.5):
+def evidence_weights(ic, prior, shrink=0.5, t=None, min_t=1.0):
     """Blend prior weights with weights proportional to positive in-sample IC.
 
     ``final = shrink * prior + (1 - shrink) * evidence``, both normalized over the same
-    signals. A signal with a negative IC gets no evidence weight and keeps only its shrunk
-    prior, which halves it at the default. Cutting it to zero, or flipping its sign, on one
-    half-sample would be fitting noise, the trap notebook 06 named.
+    signals. Only a signal whose IC is positive *and* whose overlap-adjusted t-statistic
+    reaches ``min_t`` earns evidence weight; when none do, the evidence is the prior.
+    Without that gate, evidence shares are scale-free, so a 0.011 IC with t of 0.4 could
+    claim most of the blend (the first live run of notebook 09 handed WSB 38% that way).
+    A signal with no evidence keeps only its shrunk prior; cutting it to zero or flipping
+    its sign on one half-sample would be fitting noise, the trap notebook 06 named.
     """
     keys = [k for k in prior if k in ic.index]
     p = pd.Series({k: prior[k] for k in keys}, dtype=float)
     p = p / p.sum()
     pos = ic.reindex(keys).clip(lower=0).fillna(0)
+    if t is not None:
+        pos = pos.where(t.reindex(keys).fillna(0) >= min_t, 0.0)
     e = pos / pos.sum() if pos.sum() > 0 else p
     w = shrink * p + (1 - shrink) * e
     return (w / w.sum()).round(4).to_dict()

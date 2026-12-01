@@ -48,3 +48,14 @@ def test_split_and_score_fn():
             return pd.DataFrame({"score": pd.Series({"X": 1.0})}) if data else pd.DataFrame()
     assert score_fn_for(S(), "data", True)("2024-01-01").iloc[0] == 1.0
     assert score_fn_for(S(), "data", None)("2024-01-01") is None
+
+
+def test_evidence_weights_ignore_insignificant_ic():
+    import pandas as pd
+    from quant_research.backtest.harness import evidence_weights
+    prior = {"a": 0.5, "b": 0.5}
+    ic = pd.Series({"a": 0.01, "b": 0.0})
+    t = pd.Series({"a": 0.4, "b": 0.0})
+    assert evidence_weights(ic, prior, t=t, min_t=1.0) == {"a": 0.5, "b": 0.5}
+    t2 = pd.Series({"a": 2.0, "b": 0.0})
+    assert evidence_weights(ic, prior, t=t2, min_t=1.0) == {"a": 0.75, "b": 0.25}
