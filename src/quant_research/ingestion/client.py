@@ -162,6 +162,30 @@ class QuiverClient:
             raw = self._fetch_live(lambda: self._get("live/insiders"), "insiders")
         return self._normalize_insiders(raw)
 
+    def insider_trades_by_date(self, dates, page_size=1000, max_pages=5):
+        """Market-wide Form 4 filings for each date in ``dates``.
+
+        Used to pick an insider-native universe from a window that precedes the backtest,
+        so the selection itself can't see the returns it is tested on.
+        """
+        if self.mock:
+            df = mock_data.mock_insiders(history_days=max(self.mock_history_days, 120))
+            return self._normalize_insiders(df)
+        frames = []
+        for d in pd.DatetimeIndex(dates):
+            for page in range(1, max_pages + 1):
+                try:
+                    got = self._get("live/insiders", {"date": d.strftime("%Y%m%d"),
+                                                      "page": page, "page_size": page_size})
+                except Exception as e:
+                    logger.warning("insiders %s page %s failed: %s", d.date(), page, e)
+                    break
+                frames.append(got)
+                if len(got) < page_size:
+                    break
+        raw = pd.concat(frames, ignore_index=True).drop_duplicates() if frames else pd.DataFrame()
+        return self._normalize_insiders(raw)
+
     def _normalize_insiders(self, df):
         """Map the Form 4 feed onto the internal schema and drop impossible dates.
 

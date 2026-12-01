@@ -1,5 +1,17 @@
 {
   "weights": {
+    "congress": 0.5714,
+    "lobbying": 0.2857,
+    "off_exchange": 0.1429,
+    "insider": 0.0,
+    "inst_13f": 0.0,
+    "wsb": 0.0,
+    "patents": 0.0
+  },
+  "method": "coverage_adjusted",
+  "source": "baseline",
+  "note": "Interim, set by hand after the second live run: no Trader-tier weighting beat congress alone out of sample with t >= 1, the full-sample composite IC was -0.019 (t -1.26), WSB ended 2025-02-21, and patent momentum ended 2022-01-01. Notebook 09 now reaches this result itself.",
+  "weights_rejected": {
     "congress": 0.1529,
     "insider": 0.52,
     "inst_13f": 0.0882,
@@ -7,8 +19,6 @@
     "patents": 0.0294,
     "off_exchange": 0.07
   },
-  "method": "coverage_adjusted",
-  "source": "evidence",
   "fit_window": [
     "2022-01-14",
     "2024-06-14"
