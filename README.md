@@ -3,6 +3,7 @@
 A research pipeline that builds equity-conviction signals from congressional trades, insider purchases, 13F institutional changes, lobbying activity, off-exchange volume, WallStreetBets attention, and patent momentum, measures their edge with a look-ahead-free backtest, and surfaces the results in a deployable dashboard.
 
 [![Open in Streamlit](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://quant-equity-research-n3yujymrsmhf5cuiu2dark.streamlit.app/)
+[![tests](https://github.com/balla-a12/quant-equity-research/actions/workflows/tests.yml/badge.svg)](https://github.com/balla-a12/quant-equity-research/actions/workflows/tests.yml)
 
 **[Live dashboard](https://quant-equity-research-n3yujymrsmhf5cuiu2dark.streamlit.app/)** — opens on bundled mock data, so a reviewer can explore it with no setup or key.
 
@@ -20,6 +21,8 @@ This project tests whether the alternative-data signals behind popular congressi
 - Every signal keys on the public disclosure date, keeping the backtest free of look-ahead; the $45$-day disclosure lag caps the achievable short-horizon edge.
 
 - Adding Quiver's Trader-tier datasets (notebook `09`) did not beat congress alone. On the congress universe, insider purchases ($\text{IC} = -0.007$ at 21 days) and 13F changes ($-0.006$) ran slightly negative, the coverage-adjusted blend of everything scored $\text{IC} = -0.019$ ($t = -1.26$), and the WallStreetBets surge strategy showed no edge at 1–21 day holds before its feed stopped in February 2025. The live blend stays congress-led until a Trader-tier weighting beats it out of sample with $t \geq 1$.
+
+- Notebook `10` puts every alternative-data signal on one scorecard beside classic public signals (12-1 momentum, relative strength vs SPY, earnings-day reactions) on the same stocks and dates, tests whether each Quiver signal adds information beyond them, and reports Fama-French five-factor plus momentum alphas. Results are reported here once the live run is in.
 
 **Takeaway:** the signals are marginal as standalone alpha, so the repository's value is a rigorous, look-ahead-free testbed paired with a monitoring dashboard that presents each ranking alongside the evidence that earned it.
 
@@ -77,12 +80,13 @@ Each member's realized edge is estimated from the excess forward return of their
 ## Repository layout
 
 ```
-src/quant_research/     installable package: ingestion, enrichment, signals, backtest (engine + IC harness), member_skill
-config/                 composite_weights.json written by notebook 09 (fitted weights + evidence)
+src/quant_research/     installable package: ingestion, enrichment, signals (Quiver + classic benchmarks), backtest (engine, IC harness, factor adjustment), member_skill
+config/                 composite_weights.json (notebook 09) and scorecard.json (notebook 10)
+.github/workflows/      tests on every push and pull request, mock data only
 dashboard/              Streamlit app: app.py, panels.py, requirements.txt
 reference_data/         member net-worth reference table
 tests/                  unit tests for ingestion, signals, the backtest engine and harness, and the dashboard data layer
-01-09 notebooks         the research narrative, from signal construction to the dashboard
+01-10 notebooks         the research narrative, from signal construction to the scorecard
 ```
 
 | Notebook | Focus |
@@ -94,6 +98,7 @@ tests/                  unit tests for ingestion, signals, the backtest engine a
 | `07` | Optimizations: score-ranked universe, $\beta/\alpha$ split, high-conviction and dynamic member-skill congress |
 | `08` | Conviction dashboard |
 | `09` | Trader-tier signals: per-signal IC, WSB short-horizon strategy, coverage-adjusted blend, out-of-sample weights |
+| `10` | One scorecard: alternative data against classic signals, information beyond them, and factor-adjusted alphas |
 
 ## Dashboard
 
@@ -119,6 +124,8 @@ The package runs in mock mode with no credentials, so every notebook and the das
 ## Data source
 
 [Quiver Quantitative](https://www.quiverquant.com/) alternative-data API. The Hobbyist tier covers congressional trading, government contracts, lobbying, and off-exchange short volume; the Trader tier adds Form 4 insider filings, 13F changes, WallStreetBets mentions, and patent momentum. The live Form 4 feed contains some transaction dates years after their filing dates, so the client drops rows whose filing lag is negative or above a year, and notebook `09` reports how many.
+
+Classic benchmarks use free public data: daily prices and earnings dates from yfinance, and factor returns from [Kenneth French's data library](https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html). Raw Quiver data is not committed to this repository; the notebooks pull it with the reader's own key and publish only derived statistics.
 
 ## Limitations and honest framing
 

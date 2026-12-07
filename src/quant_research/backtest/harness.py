@@ -76,3 +76,58 @@ def evidence_weights(ic, prior, shrink=0.5, t=None, min_t=1.0):
     e = pos / pos.sum() if pos.sum() > 0 else p
     w = shrink * p + (1 - shrink) * e
     return (w / w.sum()).round(4).to_dict()
+
+
+def residual_score_fn(target_fn, control_fns, min_names=10):
+    """The part of a signal its controls don't explain, as a new ``score_fn``.
+
+    On each date the target's cross-sectional ranks are regressed on the controls' ranks
+    (names a control doesn't cover get that control's middle rank), and the residual is the
+    new score. Its IC answers: does this signal rank forward returns beyond what the
+    controls already do? A Quiver signal whose residual IC survives adds information to
+    momentum and earnings reactions; one whose IC vanishes was repackaging them.
+    """
+    def fn(as_of):
+        y = target_fn(as_of)
+        if y is None or len(y) < min_names:
+            return None
+        ry = y.rank(pct=True)
+        cols = []
+        for cf in control_fns:
+            c = cf(as_of)
+            cols.append((c.rank(pct=True).reindex(ry.index).fillna(0.5)
+                         if c is not None and len(c) else pd.Series(0.5, index=ry.index)))
+        X = np.column_stack([np.ones(len(ry))] + [c.to_numpy() for c in cols])
+        beta, *_ = np.linalg.lstsq(X, ry.to_numpy(), rcond=None)
+        return pd.Series(ry.to_numpy() - X @ beta, index=ry.index)
+    return fn
+
+
+def top_fraction_periods(score_fn, prices, rebalance_dates, horizon=21, top_frac=0.2):
+    """Non-overlapping long-only holding periods with their dates.
+
+    Same schedule as ``engine.long_top_curve``, but each period keeps its entry and exit
+    dates, so factor returns can be compounded over exactly the same windows. Entry is
+    the close of the first trading day on or after the signal date (``forward_returns``'
+    convention); exit is ``horizon`` trading days later.
+    """
+    from .prices import forward_returns
+
+    idx = prices.index
+    rows, last_pos = [], -horizon
+    for d in rebalance_dates:
+        pos = idx.searchsorted(pd.Timestamp(d))
+        if pos - last_pos < horizon or pos + horizon >= len(idx):
+            continue
+        scores = score_fn(d)
+        if scores is None or len(scores) == 0:
+            continue
+        df = pd.concat([scores.rename("score"), forward_returns(prices, d, horizon).rename("fwd")],
+                       axis=1).dropna()
+        if df.empty:
+            continue
+        k = max(1, int(round(len(df) * top_frac)))
+        rows.append({"entry": idx[pos], "exit": idx[pos + horizon],
+                     "ret": df.nlargest(k, "score")["fwd"].mean(), "n": k})
+        last_pos = pos
+    return pd.DataFrame(rows, columns=["entry", "exit", "ret", "n"])
