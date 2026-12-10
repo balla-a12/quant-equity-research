@@ -14,6 +14,30 @@ from . import mock_data
 
 logger = logging.getLogger(__name__)
 
+# Quiver answers a burst of requests with a JSON object instead of rows, e.g.
+# {"detail": "Request was throttled. Expected available in 31 seconds."}
+# (Django REST framework's throttle message). The wait it names is parsed so the
+# client sleeps exactly that long instead of losing the page.
+_THROTTLE_RE = re.compile(r"throttled.*?available in (\d+) second", re.IGNORECASE | re.DOTALL)
+THROTTLE_MAX_WAITS = 8          # per request; at ~30 s each this caps a stall near 4-5 minutes
+THROTTLE_PAD_SECONDS = 2        # added to Quiver's estimate, which is rounded down
+
+
+def _throttle_wait(message):
+    """Seconds Quiver asks us to wait, parsed from a throttle reply, else ``None``.
+
+    >>> _throttle_wait("Request was throttled. Expected available in 31 seconds.")
+    31
+    >>> _throttle_wait("Invalid token") is None
+    True
+    """
+    m = _THROTTLE_RE.search(str(message))
+    return int(m.group(1)) if m else None
+
+
+class QuiverThrottled(RuntimeError):
+    """Raised when Quiver keeps throttling after ``THROTTLE_MAX_WAITS`` waits."""
+
 
 def _parse_range(text):
     """Turn a Quiver amount range like '$15,001 - $50,000' into (low, high)."""
@@ -27,8 +51,15 @@ def _parse_range(text):
 
 
 class QuiverClient:
-    def __init__(self, token=None, mock=False, mock_history_days=40):
+    def __init__(self, token=None, mock=False, mock_history_days=40, sleep=None):
         self.mock_history_days = mock_history_days
+        # Injectable so tests can check throttle handling without real waiting.
+        import time
+        self._sleep = sleep or time.sleep
+        # Counters for the data-quality report: throttle waits taken, and pages that
+        # still failed and were left out of a multi-page pull.
+        self.throttle_waits = 0
+        self.failed_pages = []
         # No token means we cannot reach the live API, so we fall back to mock.
         self.mock = mock or token is None
         self._api = None
@@ -44,7 +75,6 @@ class QuiverClient:
         "DataFrame constructor not properly called!". This retries transient failures and
         then raises a clear, actionable error instead.
         """
-        import time
         last = None
         for attempt in range(retries):
             try:
@@ -52,10 +82,17 @@ class QuiverClient:
                 if isinstance(df, pd.DataFrame) and len(df):
                     return df
                 last = ValueError("empty response")
+            except QuiverThrottled:
+                raise                            # _get already waited; don't retry blindly
             except Exception as e:               # includes the library's DataFrame error
                 last = e
+                wait = _throttle_wait(e)
+                if wait is not None:             # throttled through the quiverquant library
+                    self.throttle_waits += 1
+                    self._sleep(wait + THROTTLE_PAD_SECONDS)
+                    continue
             if attempt < retries - 1:
-                time.sleep(backoff * (attempt + 1))
+                self._sleep(backoff * (attempt + 1))
         raise RuntimeError(
             f"live {label} fetch failed after {retries} tries ({type(last).__name__}: {last}). "
             "A non-tabular reply usually means the endpoint is rate-limited — wait a minute "
@@ -127,14 +164,27 @@ class QuiverClient:
         A reply that is a string rather than a list of records (an auth, tier, or
         rate-limit message) raises with that message, so a missing subscription reads
         plainly instead of failing deep inside pandas.
+
+        A throttle reply is not an error: the client sleeps for the time Quiver names
+        (plus a small pad) and asks again, up to ``THROTTLE_MAX_WAITS`` times, then raises
+        ``QuiverThrottled``. Before this, a throttled page raised like any other bad reply,
+        and the multi-page pulls logged it and moved on, so a fast run could lose pages
+        without failing.
         """
         import requests
-        r = requests.get(self._BASE + slug, headers=self._api.headers,
-                         params=params or {}, timeout=60)
-        data = r.json()
-        if not isinstance(data, list):
-            raise RuntimeError(f"{slug}: non-tabular reply ({str(data)[:160]})")
-        return pd.DataFrame(data)
+        for _ in range(THROTTLE_MAX_WAITS + 1):
+            r = requests.get(self._BASE + slug, headers=self._api.headers,
+                             params=params or {}, timeout=60)
+            data = r.json()
+            if isinstance(data, list):
+                return pd.DataFrame(data)
+            wait = _throttle_wait(data)
+            if wait is None:
+                raise RuntimeError(f"{slug}: non-tabular reply ({str(data)[:160]})")
+            self.throttle_waits += 1
+            logger.info("%s throttled; waiting %ss", slug, wait + THROTTLE_PAD_SECONDS)
+            self._sleep(wait + THROTTLE_PAD_SECONDS)
+        raise QuiverThrottled(f"{slug}: still throttled after {THROTTLE_MAX_WAITS} waits")
 
     def _per_ticker(self, slug_fmt, tickers, label):
         """Concatenate a per-ticker historical endpoint across a list of tickers."""
@@ -146,6 +196,8 @@ class QuiverClient:
                 if "Ticker" not in df.columns:
                     df["Ticker"] = t
                 frames.append(df)
+            except QuiverThrottled:
+                raise                          # a gap from throttling would bias the panel
             except RuntimeError:
                 continue                       # names with no history are skipped
         return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
@@ -177,14 +229,19 @@ class QuiverClient:
                 try:
                     got = self._get("live/insiders", {"date": d.strftime("%Y%m%d"),
                                                       "page": page, "page_size": page_size})
+                except QuiverThrottled:
+                    raise
                 except Exception as e:
                     logger.warning("insiders %s page %s failed: %s", d.date(), page, e)
+                    self.failed_pages.append(("insiders", str(d.date()), page))
                     break
                 frames.append(got)
                 if len(got) < page_size:
                     break
         raw = pd.concat(frames, ignore_index=True).drop_duplicates() if frames else pd.DataFrame()
-        return self._normalize_insiders(raw)
+        out = self._normalize_insiders(raw)
+        out.attrs["failed_pages"] = sum(1 for f in self.failed_pages if f[0] == "insiders")
+        return out
 
     def _normalize_insiders(self, df):
         """Map the Form 4 feed onto the internal schema and drop impossible dates.
@@ -312,8 +369,11 @@ class QuiverClient:
                         frames.append(self._get("live/patentmomentum",
                                                 {"date_from": d.strftime("%Y%m%d"),
                                                  "date_to": d.strftime("%Y%m%d")}))
+                    except QuiverThrottled:
+                        raise
                     except Exception as e:
                         logger.warning("patent momentum %s failed: %s", d.date(), e)
+                        self.failed_pages.append(("patents", str(d.date()), 1))
                 raw = pd.concat(frames, ignore_index=True) if frames else raw
         df = raw.copy()
         mom = None
