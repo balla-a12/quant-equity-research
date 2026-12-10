@@ -3,54 +3,48 @@
     "congress": 0.5714,
     "lobbying": 0.2857,
     "off_exchange": 0.1429,
-    "insider": 0.0,
-    "inst_13f": 0.0,
     "wsb": 0.0,
     "patents": 0.0
   },
   "method": "coverage_adjusted",
   "source": "baseline",
-  "note": "Interim, set by hand after the second live run: no Trader-tier weighting beat congress alone out of sample with t >= 1, the full-sample composite IC was -0.019 (t -1.26), WSB ended 2025-02-21, and patent momentum ended 2022-01-01. Notebook 09 now reaches this result itself.",
-  "weights_rejected": {
-    "congress": 0.1529,
-    "insider": 0.52,
-    "inst_13f": 0.0882,
-    "wsb": 0.2094,
-    "patents": 0.0294,
-    "off_exchange": 0.07
-  },
+  "stale": [
+    "wsb",
+    "patents"
+  ],
   "fit_window": [
     "2022-01-14",
-    "2024-06-14"
+    "2024-06-21"
   ],
   "test_window": [
-    "2024-06-21",
-    "2026-11-27"
+    "2024-06-28",
+    "2026-12-04"
   ],
   "oos_ic": {
-    "prior weights": 0.0025,
-    "evidence weights": 0.0118
+    "congress only": 0.0621,
+    "prior weights": -0.0026,
+    "evidence weights": -0.0025
   },
   "signal_ic_21d": {
     "congress": {
-      "mean_ic": 0.0219,
-      "ic_t_overlap_adj": 1.1504,
-      "ic_pos_share": 0.56
+      "mean_ic": 0.0229,
+      "ic_t_overlap_adj": 1.2187,
+      "ic_pos_share": 0.5714
     },
     "insider": {
-      "mean_ic": -0.0073,
-      "ic_t_overlap_adj": -0.2265,
-      "ic_pos_share": 0.468
+      "mean_ic": -0.0191,
+      "ic_t_overlap_adj": -0.6516,
+      "ic_pos_share": 0.4484
     },
     "inst_13f": {
-      "mean_ic": -0.0056,
-      "ic_t_overlap_adj": -0.2783,
-      "ic_pos_share": 0.432
+      "mean_ic": -0.0037,
+      "ic_t_overlap_adj": -0.1831,
+      "ic_pos_share": 0.4643
     },
     "wsb": {
-      "mean_ic": -0.0024,
-      "ic_t_overlap_adj": -0.1044,
-      "ic_pos_share": 0.4878
+      "mean_ic": -0.0052,
+      "ic_t_overlap_adj": -0.2293,
+      "ic_pos_share": 0.4756
     },
     "patents": {
       "mean_ic": NaN,
@@ -60,26 +54,26 @@
   },
   "wsb_short_horizon": {
     "1": {
-      "mean_ic": 0.0002,
-      "ic_t_overlap_adj": 0.0386
+      "mean_ic": -0.0017,
+      "ic_t_overlap_adj": -0.2631
     },
     "3": {
-      "mean_ic": 0.0006,
-      "ic_t_overlap_adj": 0.052
+      "mean_ic": -0.002,
+      "ic_t_overlap_adj": -0.1865
     },
     "5": {
-      "mean_ic": -0.0052,
-      "ic_t_overlap_adj": -0.3867
+      "mean_ic": -0.0081,
+      "ic_t_overlap_adj": -0.6019
     },
     "10": {
-      "mean_ic": -0.0209,
-      "ic_t_overlap_adj": -1.1822
+      "mean_ic": -0.0248,
+      "ic_t_overlap_adj": -1.4253
     },
     "21": {
-      "mean_ic": -0.0028,
-      "ic_t_overlap_adj": -0.11
+      "mean_ic": -0.0064,
+      "ic_t_overlap_adj": -0.2536
     }
   },
   "data": "live",
-  "generated": "2026-12-01"
+  "generated": "2026-12-10"
 }
