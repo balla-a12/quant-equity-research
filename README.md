@@ -22,7 +22,9 @@ This project tests whether the alternative-data signals behind popular congressi
 
 - Adding Quiver's Trader-tier datasets (notebook `09`) did not beat congress alone. On the congress universe, insider purchases ($\text{IC} = -0.007$ at 21 days) and 13F changes ($-0.006$) ran slightly negative, the coverage-adjusted blend of everything scored $\text{IC} = -0.019$ ($t = -1.26$), and the WallStreetBets surge strategy showed no edge at 1–21 day holds before its feed stopped in February 2025. The live blend stays congress-led until a Trader-tier weighting beats it out of sample with $t \geq 1$.
 
-- Notebook `10` puts every alternative-data signal on one scorecard beside classic public signals (12-1 momentum, relative strength vs SPY, earnings-day reactions) on the same stocks and dates, tests whether each Quiver signal adds information beyond them, and reports Fama-French five-factor plus momentum alphas. Results are reported here once the live run is in.
+- Notebook `10` puts every alternative-data signal on one scorecard beside classic public signals (12-1 momentum, relative strength vs SPY, earnings-day reactions) on the same 517 stocks and 360 weekly rebalances from 2020. Congress grades C: its top fifth earns a Fama-French five-factor plus momentum $\alpha$ of $5.2\%$ a year ($t = 1.98$), but its 21-day IC of $0.011$ ($t = 0.94$) shrinks to $t = 0.44$ once momentum, relative strength and earnings reactions are controlled for, so most of what it knows the classic signals already know. Insider purchases grade D ($\text{IC} = -0.007$, $t = -0.33$). Among the classic signals, 12-1 momentum has the strongest factor-adjusted $\alpha$ ($7.2\%$, $t = 2.93$) and grades C. Results are in `config/scorecard.json`; all figures are before costs.
+
+- On their own universe of 200 small names insiders actually bought in 2022, Form 4 purchases still show a flat rank IC ($t = 0.15$ to $0.29$ at 5 to 63 days). Clusters of two or more buyers and C-suite buyers average higher 21-day returns ($+3.1\%$ vs $+1.3\%$), in line with the literature, but those windows overlap and carry no t-statistic, so they stand as hypotheses. The top-decile backtest's $47.6\%$ CAGR is not credible: 71 of the 200 names could not be priced, so it sees survivors only.
 
 **Takeaway:** the signals are marginal as standalone alpha, so the repository's value is a rigorous, look-ahead-free testbed paired with a monitoring dashboard that presents each ranking alongside the evidence that earned it.
 
@@ -133,7 +135,7 @@ As standalone systematic alpha, the signals are marginal: information coefficien
 
 ## Future work
 
-- Report the insider-native universe test (notebook `09`, section A2), which gives Form 4 purchases a fair test on the smaller names insiders actually buy.
+- Retest the insider-native universe with delisted names priced from a survivorship-free source, and put t-statistics on the cluster and C-suite splits.
 - Cost-adjust the WSB surge strategy with realistic spreads for small, volatile names.
 - Extend the dynamic member-skill model with a characteristic-based learner for members with thin records.
 - Condition the event study on political and market regimes.
