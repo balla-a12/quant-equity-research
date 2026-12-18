@@ -1,0 +1,17 @@
+bill_key,ticker,direction,confidence,rationale,labeled_by,labeled_at
+119-s-4949,AWK,1,0.6,"More federal money for drinking water, lead pipe and resilience work funds regulated utility capex","claude-opus-5-5 (seed, read Quiver reason + bill summary)",2026-12-18
+119-s-4949,XYL,1,0.5,"Water treatment, monitoring and digital water spending is Xylem's core market","claude-opus-5-5 (seed, read Quiver reason + bill summary)",2026-12-18
+119-s-4949,PNR,1,0.4,Water treatment equipment demand; indirect,"claude-opus-5-5 (seed, read Quiver reason + bill summary)",2026-12-18
+119-s-4949,VWS,0,0.0,"Tag error: VWS is Vestas Wind Systems (Copenhagen), not Veolia; no US listing","claude-opus-5-5 (seed, read Quiver reason + bill summary)",2026-12-18
+119-s-4949,LEA,0,0.0,Tag error: LEA is Lear Corp; the reason describes Lennar (LEN),"claude-opus-5-5 (seed, read Quiver reason + bill summary)",2026-12-18
+119-s-4429,BYDDF,-1,0.8,Bill bars import and sale of connected vehicles tied to China; BYD is the direct target,"claude-opus-5-5 (seed, read Quiver reason + bill summary)",2026-12-18
+119-s-4429,F,1,0.4,Shuts out Chinese competition in the US market; compliance cost is small next to that,"claude-opus-5-5 (seed, read Quiver reason + bill summary)",2026-12-18
+119-s-4429,GM,1,0.4,"Same as Ford: protected US market, modest compliance cost","claude-opus-5-5 (seed, read Quiver reason + bill summary)",2026-12-18
+119-s-4429,STLA,1,0.3,Protected US market; more exposure to sourcing reviews than F and GM,"claude-opus-5-5 (seed, read Quiver reason + bill summary)",2026-12-18
+119-s-4429,TSLA,0,0.3,"Protected market against Chinese EVs, but China supply chain and Shanghai output make it mixed","claude-opus-5-5 (seed, read Quiver reason + bill summary)",2026-12-18
+119-s-4429,HON,0,0.2,Indirect supplier exposure; sign unclear,"claude-opus-5-5 (seed, read Quiver reason + bill summary)",2026-12-18
+119-s-4429,MBGYY,-1,0.3,Compliance burden on connectivity hardware with Chinese content; Geely and BAIC are large holders,"claude-opus-5-5 (seed, read Quiver reason + bill summary)",2026-12-18
+119-s-3906,FDX,1,0.2,"Congestion data tool could help road logistics; $50M program, tiny effect","claude-opus-5-5 (seed, read Quiver reason + bill summary)",2026-12-18
+119-s-3906,UPS,1,0.2,Same as FedEx; tiny effect,"claude-opus-5-5 (seed, read Quiver reason + bill summary)",2026-12-18
+119-s-3906,CSX,0,0.2,Better roads compete with rail; effect negligible,"claude-opus-5-5 (seed, read Quiver reason + bill summary)",2026-12-18
+119-s-3906,UNP,0,0.2,Better roads compete with rail; effect negligible,"claude-opus-5-5 (seed, read Quiver reason + bill summary)",2026-12-18

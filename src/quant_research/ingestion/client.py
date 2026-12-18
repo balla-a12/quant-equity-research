@@ -202,6 +202,28 @@ class QuiverClient:
                 continue                       # names with no history are skipped
         return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
 
+    def _paged_since(self, slug, since, date_col="Date", page_size=20000, max_pages=80):
+        """Page a market-wide ``live/`` endpoint (newest first) back to ``since``.
+
+        ``live/lobbying`` and ``live/govcontractsall`` return newest rows first and accept
+        ``page`` / ``page_size``; paging stops at the first page whose oldest row is
+        before ``since`` or at a short page. Rows before ``since`` are dropped.
+        """
+        since = pd.Timestamp(since)
+        frames = []
+        for page in range(1, max_pages + 1):
+            got = self._get(slug, {"page": page, "page_size": page_size})
+            if got.empty:
+                break
+            frames.append(got)
+            oldest = pd.to_datetime(got[date_col], errors="coerce").min()
+            if len(got) < page_size or (pd.notna(oldest) and oldest < since):
+                break
+        raw = pd.concat(frames, ignore_index=True).drop_duplicates() if frames else pd.DataFrame()
+        if raw.empty:
+            return raw
+        return raw[pd.to_datetime(raw[date_col], errors="coerce") >= since].reset_index(drop=True)
+
     # ---- Insider transactions (Form 4) ------------------------------------
     def insider_trades(self, tickers=None):
         """Form 4 transactions. Pass ``tickers`` for per-name history (backtests);
@@ -391,10 +413,17 @@ class QuiverClient:
         }).dropna(subset=["date", "momentum"]).reset_index(drop=True)
 
     # ---- Government contracts --------------------------------------------
-    def gov_contracts(self):
+    def gov_contracts(self, tickers=None, since=None):
+        """Contract awards. Pass ``tickers`` for full per-name history
+        (``historical/govcontractsall/<t>``), ``since`` for every name back to a date
+        (paged ``live/govcontractsall``), or neither for the recent market-wide feed."""
         if self.mock:
             days = max(self.mock_history_days, 120)
             raw = mock_data.mock_gov_contracts(history_days=days, n=max(80, days * 2))
+        elif since is not None:
+            raw = self._paged_since("live/govcontractsall", since)
+        elif tickers:
+            raw = self._per_ticker("historical/govcontractsall/{t}", tickers, "gov_contracts")
         else:
             raw = self._fetch_live(self._api.gov_contracts, "gov_contracts")
         return self._normalize_gov(raw)
@@ -410,10 +439,17 @@ class QuiverClient:
         return out
 
     # ---- Lobbying --------------------------------------------------------
-    def lobbying(self):
+    def lobbying(self, tickers=None, since=None):
+        """Lobbying filings. Pass ``tickers`` for per-name history back to 1999
+        (``historical/lobbying/<t>``), ``since`` for every name back to a date (paged
+        ``live/lobbying``), or neither for the recent market-wide feed."""
         if self.mock:
             days = max(self.mock_history_days, 360)
             raw = mock_data.mock_lobbying(history_days=days, n=max(140, days))
+        elif since is not None:
+            raw = self._paged_since("live/lobbying", since)
+        elif tickers:
+            raw = self._per_ticker("historical/lobbying/{t}", tickers, "lobbying")
         else:
             raw = self._fetch_live(self._api.lobbying, "lobbying")
         return self._normalize_lobbying(raw)
@@ -426,14 +462,53 @@ class QuiverClient:
             "amount": df["Amount"].astype(float),
             "client": df["Client"],
             "issue": df["Issue"],
+            # Free-text detail of the filing; names bills ("H.R. 8800 - NDAA ...") about a
+            # third of the time since 2023, which links bills to companies with a date.
+            "specific_issue": self._col(df, "Specific_Issue", default="").fillna(""),
         })
         return out
 
+    # ---- Legislation ------------------------------------------------------
+    def legislation(self):
+        """Bills with the companies that lobbied on them (``live/legislation``).
+
+        One row per bill with its latest action. ``lobbyists`` and ``lobbyingAmounts``
+        are Postgres-style arrays ("{AEP,AMZN}", "{3309000.0,17820000.0}") listing the
+        tickers whose lobbying disclosures name the bill and the dollars reported, in the
+        same order. Returned raw; ``quant_research.exposure.bills`` parses it.
+        """
+        if self.mock:
+            return mock_data.mock_legislation()
+        return self._fetch_live(lambda: self._get("live/legislation"), "legislation")
+
+    def bill_summaries(self, page_size=1000, max_pages=50):
+        """Congressional Research Service summaries with each bill's latest stage.
+
+        ``live/bill_summaries`` returns one row per bill, newest ``lastActionDate`` first,
+        where ``lastAction`` names the stage the summary was written for ("Introduced in
+        House", "Passed Senate", "Public Law" ...). Paged until a short page comes back.
+        """
+        if self.mock:
+            return mock_data.mock_bill_summaries()
+        frames = []
+        for page in range(1, max_pages + 1):
+            got = self._get("live/bill_summaries", {"page": page, "page_size": page_size})
+            frames.append(got)
+            if len(got) < page_size:
+                break
+        raw = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+        keys = [c for c in ("congress", "billType", "number") if c in raw.columns]
+        return raw.drop_duplicates(subset=keys or None).reset_index(drop=True)
+
     # ---- Off-exchange (dark pool) volume ---------------------------------
-    def off_exchange(self):
+    def off_exchange(self, tickers=None):
+        """Daily off-exchange short volume. Pass ``tickers`` for per-name history
+        (``historical/offexchange/<t>``); omit for the latest market-wide day."""
         if self.mock:
             days = max(self.mock_history_days, 90)
             raw = mock_data.mock_offexchange(history_days=days)
+        elif tickers:
+            raw = self._per_ticker("historical/offexchange/{t}", tickers, "off_exchange")
         else:
             raw = self._fetch_live(self._api.offexchange, "off_exchange")
         return self._normalize_offexchange(raw)
