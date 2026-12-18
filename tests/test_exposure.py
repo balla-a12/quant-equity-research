@@ -270,3 +270,40 @@ def test_bill_stages_link_only_on_prior_filings():
     assert ev.ticker.tolist() == ["LMT"]                    # RTX filed after the vote
     assert ev.event_type.iloc[0] == "passed_one" and ev.direction.iloc[0] == 0
     assert ev.confidence.iloc[0] == B.STAGE_ODDS["passed_one"]
+
+
+def test_baseline_abs_uses_the_requested_horizon():
+    from quant_research.exposure.events import baseline_abs
+    p = _prices()
+    one = baseline_abs(p, ["UP"], 1)
+    five = baseline_abs(p, ["UP"], 5)
+    assert one == pytest.approx(0.01) and five == pytest.approx(1.01 ** 5 - 1)
+
+
+def test_known_time_is_day_resolution():
+    out = validate(pd.DataFrame([_row(known_time="2026-01-05 22:21:20")]))
+    assert out.known_time.iloc[0] == pd.Timestamp("2026-01-05")
+
+
+def test_balancing_stops_a_busy_dataset_from_dominating():
+    rows = [_row(event_id=f"f{i}", dataset="inst_13f", ticker="BUSY", magnitude=6.0) for i in range(50)]
+    rows += [_row(event_id="q1", dataset="inst_13f", ticker="QUIET", magnitude=6.0)]
+    rows += [_row(event_id="c1", dataset="congress", ticker="QUIET", magnitude=6.0),
+             _row(event_id="c2", dataset="congress", ticker="BUSY", direction=-1.0, magnitude=6.0)]
+    ev = validate(pd.DataFrame(rows))
+    raw = net_exposure(ev, "2026-01-05", balance=False)
+    bal = net_exposure(ev, "2026-01-05")
+    assert raw.net.idxmax() == "BUSY"
+    # balanced: each dataset adds at most a couple of units, so congress's split matters
+    assert bal.loc["BUSY", "net"] - bal.loc["QUIET", "net"] < raw.loc["BUSY", "net"] - raw.loc["QUIET", "net"]
+
+
+def test_drift_adjustment_removes_a_names_steady_outperformance():
+    from quant_research.exposure.events import ticker_drift
+    p = _prices()
+    rows = [_row(event_id=f"u{i}", ticker="UP", direction=1.0, known_time=d, event_time=d)
+            for i, d in enumerate(p.index[2:20:3])]
+    r = event_returns(validate(pd.DataFrame(rows)), p, horizons=(5,))
+    s = summarize(r, 5, drift=ticker_drift(p, 5, step=1))
+    assert s.loc["congress", "signed_mean"] > 0.04
+    assert abs(s.loc["congress", "adj_mean"]) < 0.01

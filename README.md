@@ -24,6 +24,8 @@ This project tests whether the alternative-data signals behind popular congressi
 
 - Notebook `10` puts every alternative-data signal on one scorecard beside classic public signals (12-1 momentum, relative strength vs SPY, earnings-day reactions) on the same stocks and dates, tests whether each Quiver signal adds information beyond them, and reports Fama-French five-factor plus momentum alphas. Results are reported here once the live run is in.
 
+- Notebook `11` writes every dataset into one event-to-stock table (4.8 million events on 521 names, 2021 to December 2026), in the spirit of Quiver's bill-exposure dashboard. After removing each name's own drift against SPY, no dataset's direction clears $t = 3$ at 21 days. Congress purchases come closest ($+0.25\%$, $t = 1.29$); insider purchases, 13F changes, off-exchange extremes and contract awards are flat. Stocks did not move more than usual when a bill they lobbied on advanced (absolute-move ratio $0.83$ at 21 days). A dataset-balanced net exposure score ranks stocks weakly (IC $t = 1.06$ at 5 days, $0.82$ at 21).
+
 **Takeaway:** the signals are marginal as standalone alpha, so the repository's value is a rigorous, look-ahead-free testbed paired with a monitoring dashboard that presents each ranking alongside the evidence that earned it.
 
 ---

@@ -12,6 +12,18 @@ scale), $k_e$ the known date and $h$ the half-life in days. Direction-0 rows add
 to $E$ but count toward ``gross`` (the same sum without $d_e$, a measure of how much is
 happening to the name regardless of sign) and ``n_events``.
 
+Balancing datasets
+------------------
+Datasets differ in volume by orders of magnitude (13F changes run to millions of rows, bill
+stages to thousands), so the raw sum is dominated by whichever feed is busiest. With
+``balance=True`` (the default) each dataset's sum is first divided by its cross-sectional
+standard deviation across tickers on that date, and the balanced score is the sum of
+those standardized parts:
+
+$$ E^{bal}_{i,t} = \sum_{d} \frac{E_{i,t}^{(d)}}{\sigma_t\big(E^{(d)}\big)} $$
+
+so each dataset contributes on the same scale. ``net_raw`` keeps the unbalanced sum.
+
 This mirrors the dashboard's "positive vs negative bills" card across every dataset, with
 recency and size weighting added. The half-life is a choice, not an estimate: 30 days by
 default because most Quiver signals in notebooks 06-10 were tested at 21-day horizons.
@@ -41,31 +53,41 @@ def window(events, as_of, lookback_days=180, datasets=None):
     return ev
 
 
-def net_exposure(events, as_of, half_life_days=30, lookback_days=180, datasets=None):
+def net_exposure(events, as_of, half_life_days=30, lookback_days=180, datasets=None,
+                 balance=True):
     """Per-ticker net and gross exposure as of a date.
 
-    Returns a frame indexed by ticker with ``net``, ``gross``, ``n_events``, ``n_pos``,
-    ``n_neg`` and ``n_datasets``, sorted by ``net`` descending.
+    Returns a frame indexed by ticker with ``net`` (balanced across datasets when
+    ``balance``), ``net_raw``, ``gross``, ``n_events``, ``n_pos``, ``n_neg`` and
+    ``n_datasets``, sorted by ``net`` descending.
     """
     ev = window(events, as_of, lookback_days, datasets)
-    cols = ["net", "gross", "n_events", "n_pos", "n_neg", "n_datasets"]
+    cols = ["net", "net_raw", "gross", "n_events", "n_pos", "n_neg", "n_datasets"]
     if ev.empty:
         return pd.DataFrame(columns=cols)
     signed, unsigned = _weights(ev, as_of, half_life_days)
-    ev = ev.assign(signed=signed, unsigned=unsigned)
+    ev = ev.assign(signed=signed, unsigned=unsigned,
+                   pos=(ev.direction > 0).astype(int), neg=(ev.direction < 0).astype(int))
     g = ev.groupby("ticker")
     out = pd.DataFrame({
-        "net": g.signed.sum(), "gross": g.unsigned.sum(), "n_events": g.size(),
-        "n_pos": g.direction.apply(lambda s: int((s > 0).sum())),
-        "n_neg": g.direction.apply(lambda s: int((s < 0).sum())),
-        "n_datasets": g.dataset.nunique(),
+        "net_raw": g.signed.sum(), "gross": g.unsigned.sum(), "n_events": g.size(),
+        "n_pos": g.pos.sum(), "n_neg": g.neg.sum(), "n_datasets": g.dataset.nunique(),
     })
-    return out.sort_values("net", ascending=False)
+    if balance:
+        per = ev.pivot_table(index="ticker", columns="dataset", values="signed",
+                             aggfunc="sum", fill_value=0.0)
+        sd = per.std(ddof=0).replace(0, np.nan)
+        out["net"] = (per / sd).fillna(0.0).sum(axis=1).reindex(out.index).fillna(0.0)
+    else:
+        out["net"] = out["net_raw"]
+    return out[cols].sort_values("net", ascending=False)
 
 
-def company_card(events, ticker, as_of, lookback_days=365, half_life_days=30, top=10):
+def company_card(events, ticker, as_of, lookback_days=365, half_life_days=30, top=10,
+                 per_dataset=2):
     """Everything the table knows about one ticker: a per-dataset split of positive,
-    negative and neutral events, and the ``top`` events by weight with their rationale."""
+    negative and neutral events, and up to ``top`` events with their rationale, taking at
+    most ``per_dataset`` from each dataset (by weight) so one busy feed cannot fill the card."""
     ev = window(events[events.ticker == ticker.upper()], as_of, lookback_days)
     if ev.empty:
         return {"ticker": ticker.upper(), "by_dataset": pd.DataFrame(), "top_events": ev}
@@ -78,7 +100,9 @@ def company_card(events, ticker, as_of, lookback_days=365, half_life_days=30, to
         net=("weight", "sum"))
     cols = ["known_time", "dataset", "event_type", "direction", "confidence", "weight",
             "rationale", "source_url"]
-    top_ev = ev.sort_values("abs_weight", ascending=False).head(top)[cols]
+    ranked = ev.sort_values("abs_weight", ascending=False)
+    top_ev = (ranked.groupby("dataset", sort=False).head(per_dataset)
+              .sort_values("abs_weight", ascending=False).head(top)[cols])
     return {"ticker": ticker.upper(), "by_dataset": by, "top_events": top_ev}
 
 

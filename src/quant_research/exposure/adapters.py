@@ -57,6 +57,11 @@ PRIORS = {"congress": 0.5, "gov_contracts": 0.5, "lobbying": 0.2, "inst_13f": 0.
           "off_exchange": 0.2, "patents": 0.2, "wsb": 0.1}
 
 
+def _num(s):
+    """Whole-number text for rationale strings; missing values print as 0."""
+    return pd.to_numeric(s, errors="coerce").fillna(0).round(0).astype("int64").astype(str)
+
+
 def _frame(dataset, df, *, event_type, direction, magnitude, confidence, rationale,
            event_time, known_time, id_parts, source_url=""):
     """Assemble schema rows; clip event_time to known_time where a feed reports a later
@@ -87,8 +92,8 @@ def congress(trades):
                   event_type=np.where(sign > 0, "purchase", "sale"), direction=sign,
                   magnitude=log_magnitude(mid).values, confidence=PRIORS["congress"],
                   rationale=(df.representative.astype(str) + " " + df.transaction_type.str.lower()
-                             + " $" + df.amount_min.astype(int).astype(str) + "-"
-                             + df.amount_max.astype(int).astype(str)).values,
+                             + " $" + _num(df.amount_min) + "-"
+                             + _num(df.amount_max)).values,
                   event_time=df.transaction_date.values, known_time=kt.values,
                   id_parts=[df.ticker, df.representative, df.transaction_date, df.report_date,
                             df.transaction_type, df.amount_min])
@@ -105,7 +110,7 @@ def insider(insiders):
                   magnitude=log_magnitude(df.value).values, confidence=conf,
                   rationale=(df.insider_name.astype(str) + " (" + df.title.fillna("").astype(str)
                              + ") " + np.where(sign > 0, "bought", "sold") + " $"
-                             + df.value.round(0).astype(int).astype(str)).values,
+                             + _num(df.value)).values,
                   event_time=df.transaction_date.values, known_time=df.file_date.values,
                   id_parts=[df.ticker, df.insider_name, df.transaction_date, df.code,
                             df.shares, df.price_per_share])
@@ -116,7 +121,7 @@ def gov_contracts(contracts):
     return _frame("gov_contracts", df, event_type="award", direction=1.0,
                   magnitude=log_magnitude(df.amount).values, confidence=PRIORS["gov_contracts"],
                   rationale=(df.agency.astype(str) + " award $"
-                             + df.amount.round(0).astype(int).astype(str)).values,
+                             + _num(df.amount)).values,
                   event_time=df.award_date.values, known_time=df.award_date.values,
                   id_parts=[df.ticker, df.award_date, df.amount, df.agency])
 
@@ -125,7 +130,7 @@ def lobbying(filings):
     df = filings.copy()
     return _frame("lobbying", df, event_type="filing", direction=0.0,
                   magnitude=log_magnitude(df.amount).values, confidence=PRIORS["lobbying"],
-                  rationale=("Lobbying $" + df.amount.round(0).astype(int).astype(str) + ": "
+                  rationale=("Lobbying $" + _num(df.amount) + ": "
                              + df.issue.astype(str).str.replace(r"\s+", " ", regex=True)
                              .str.slice(0, 120)).values,
                   event_time=df.filing_date.values, known_time=df.filing_date.values,
@@ -139,7 +144,7 @@ def inst_13f(changes):
                   direction=sign.values, magnitude=log_magnitude(df.change).values,
                   confidence=PRIORS["inst_13f"],
                   rationale=(df.fund.astype(str) + np.where(sign > 0, " added ", " cut ")
-                             + df.change.abs().round(0).astype(int).astype(str) + " sh").values,
+                             + _num(df.change.abs()) + " sh").values,
                   event_time=df.report_period.fillna(df.file_date).values,
                   known_time=df.file_date.values,
                   id_parts=[df.ticker, df.fund, df.report_period, df.file_date, df.change])
@@ -194,7 +199,7 @@ def wsb(mentions, window=30, ratio=3.0, min_mentions=10):
     kt = df.date + pd.Timedelta(days=KNOWN_LAG_DAYS["wsb"])
     return _frame("wsb", df, event_type="attention_spike", direction=0.0,
                   magnitude=log_magnitude(df.mentions).values, confidence=PRIORS["wsb"],
-                  rationale=("WSB mentions " + df.mentions.astype(int).astype(str)).values,
+                  rationale=("WSB mentions " + _num(df.mentions)).values,
                   event_time=df.date.values, known_time=kt.values,
                   id_parts=[df.ticker, df.date])
 
@@ -228,7 +233,7 @@ def bill_lobbying(legislation, summaries=None):
                   magnitude=log_magnitude(df.lobbying_amount).values, confidence=odds.values,
                   rationale=(df.bill_id.astype(str) + " " + df.title.astype(str).str.slice(0, 80)
                              + " [" + df.stage + "]; lobbied $"
-                             + df.lobbying_amount.round(0).astype(int).astype(str)).values,
+                             + _num(df.lobbying_amount)).values,
                   event_time=df.stage_date.values, known_time=kt.values,
                   id_parts=[df.bill_key, df.ticker, df.stage, df.stage_date, ["rest"] * len(df)],
                   source_url=df.page_link.values)

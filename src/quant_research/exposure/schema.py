@@ -64,7 +64,10 @@ def coerce(df):
     for c in ("direction", "magnitude", "confidence"):
         out[c] = pd.to_numeric(out[c], errors="coerce").astype(float)
     for c in ("event_time", "known_time"):
-        out[c] = pd.to_datetime(out[c], errors="coerce")
+        # Day resolution: Form 4 and 13F carry filing times, other feeds only dates. A
+        # same-day timestamp changes nothing downstream (entry is the next trading day),
+        # and one resolution keeps grouping by date honest.
+        out[c] = pd.to_datetime(out[c], errors="coerce").dt.normalize()
     for c in ("event_id", "dataset", "event_type", "ticker", "rationale", "source_url"):
         out[c] = out[c].fillna("").astype(str)
     out["ticker"] = out["ticker"].str.upper().str.strip()

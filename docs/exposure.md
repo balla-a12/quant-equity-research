@@ -89,6 +89,11 @@ age 30 days):
 
 $$ E = 1(0.5)(7.0)(2^{-1/30}) - 1(0.5)(4.51)(2^{-30/30}) = 3.42 - 1.13 = 2.29 $$
 
+**Balancing.** 13F changes run to millions of rows and bill stages to thousands, so the raw
+sum is dominated by the busiest feed. By default each dataset's sum is divided by its
+cross-sectional standard deviation on that date before the datasets are added
+(`net`); `net_raw` keeps the plain sum.
+
 `company_card` gives the per-dataset positive/negative/neutral split and the top events with
 their rationale; `sector_rollup` averages net exposure by sector.
 
@@ -102,8 +107,43 @@ $$ AR_{i,h} = \frac{P_{i,s+h}}{P_{i,s}} - \frac{P_{SPY,s+h}}{P_{SPY,s}} $$
 (MacKinlay, "Event Studies in Economics and Finance", *Journal of Economic Literature*,
 1997). Directional events are scored as $d \cdot AR$. Same-day rows for one ticker and
 dataset are collapsed, then results are averaged per event date and the t-statistic is taken
-across dates, since events on one day share news. Direction-0 events are compared on size:
+across dates, since events on one day share news. Because a name that beat SPY all period would make every buy look right and every sell look
+wrong, results are also shown after subtracting each ticker's average AR over the sample
+(`adj_mean`, `adj_t`; mean-adjusted returns in MacKinlay's terms), and grades use the
+adjusted t. Direction-0 events are compared on size:
 mean $|AR|$ after the event divided by the same names' usual mean $|AR|$ (`abs_ratio`).
+
+## First results (notebook 11, run 2026-12-18)
+
+Universe: today's S&P 500 plus the 150 names Congress bought most (521). Sample from 2021
+(contracts from October 2022, bill summaries from November 2022). Grades on drift-adjusted t
+at 21 days, notebook 10's scale.
+
+| Dataset / event | Events | Event dates | Signed AR, 21d | Drift-adj. | Adj. t | Grade |
+|---|---|---|---|---|---|---|
+| Congress purchase | 10,873 | 917 | +0.50% | +0.25% | 1.29 | B |
+| Congress sale | 11,048 | 952 | -0.12% | -0.01% | -0.06 | D |
+| Insider purchase | 3,344 | 1,350 | +0.51% | -0.03% | -0.11 | D |
+| Insider sale | 30,073 | 1,543 | -0.50% | +0.10% | 0.76 | C |
+| 13F added / cut | 95,990 / 87,141 | ~1,100 | +0.06% / +0.06% | -0.03% / +0.03% | -0.31 / 0.21 | D / C |
+| Off-exchange DPI high / low | 22,041 / 26,153 | 1,244 | +0.13% / -0.12% | -0.03% / +0.04% | -0.36 / 0.47 | D / C |
+| Contract award | 11,713 | 595 | -0.03% | -0.06% | -0.40 | D |
+
+The raw signed numbers looked better (insider sales -0.50%, t -3.75; congress buys +0.50%,
+t 2.61). Most of that was names that beat or lagged SPY all period, which the drift
+adjustment removes.
+
+Bills: after a stage change, stocks whose lobbying filings named the bill moved *less* than
+their usual 21-day amount (ratio 0.83 overall; 0.83 for passed one chamber, 0.99 for law,
+1.27 for passed both on only 13 events). Lobbying filings themselves (1.13) and WallStreetBets
+spikes (1.21) come before somewhat bigger moves, with no direction.
+
+Net exposure (weekly IC, 273 dates): all datasets t 1.06 at 5 days, 0.82 at 21, -0.29 at 63;
+without congress and insider t 1.27 / 1.39 / -0.07; congress and insider alone negative.
+
+Reading: as with notebooks 06-10, the alternative data is marginal as standalone alpha. The
+table's value is the dashboard-style view (what touched this stock, with reasons) and a single
+harness for testing any new event feed, including bill labels once there are enough.
 
 ## Known failure modes
 
@@ -120,6 +160,14 @@ mean $|AR|$ after the event divided by the same names' usual mean $|AR|$ (`abs_r
 - **Contract dates.** `historical/govcontractsall` carries `Date` (when Quiver posted the
   action) and `action_date` (often the parent award's start, years earlier). The table keys
   on `Date`.
+- **Shell bills.** The Senate sometimes passes a House bill number with entirely new text.
+  H.R. 6703 was lobbied on as the "Lower Health Care Premiums for All Americans Act" and
+  passed the Senate in December 2026 as the "America the Beautiful Act". A lobbying link made
+  on the old text then points at an unrelated stage event.
+- **Dead or broken feeds.** `live/patentmomentum` returns only zeros and stops at
+  2022-01-01, so the patents adapter produces no events. One 13F row shows a fund cutting
+  82.9 billion shares; the log scale limits the damage but the row is wrong. WallStreetBets
+  stops in February 2025, as notebook 09 found.
 - **Survivorship.** The universe is today's S&P 500 plus congress names.
 
 ## Design choices
@@ -131,3 +179,5 @@ mean $|AR|$ after the event divided by the same names' usual mean $|AR|$ (`abs_r
 | 2026-12-18 | Our own direction labels for bills | Wait for Quiver to expose its ratings | The ratings are not in the API; own labels can be audited and redone |
 | 2026-12-18 | Link bills to companies through lobbying filings that name them | Only Quiver's AI tags | Lobbying links are dated before the event and reachable from plain Python |
 | 2026-12-18 | Entry the trading day after `known_time` | Same-day close | Disclosures often post after the close |
+| 2026-12-18 | Balance datasets by cross-sectional scale before summing | Raw sum; fixed weights per dataset | 13F volume swamped every other feed in the first run; fixed weights would need evidence we do not have yet |
+| 2026-12-18 | Grade on drift-adjusted t | Raw signed t | The first run credited insider and congress buys partly to names that beat SPY all period |

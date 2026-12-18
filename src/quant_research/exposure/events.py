@@ -78,16 +78,28 @@ def event_returns(events, prices, benchmark="SPY", horizons=(1, 5, 21)):
 
 
 def baseline_abs(prices, tickers, horizon, benchmark="SPY", step=5):
-    """Unconditional mean |AR| over ``horizon`` days for ``tickers``, sampled every
-    ``step`` days: the yardstick for direction-0 events."""
+    """Unconditional mean |AR| over ``horizon`` days for ``tickers``, starting every
+    ``step``-th trading day: the yardstick for direction-0 events."""
     cols = [t for t in dict.fromkeys(tickers) if t in prices.columns and t != benchmark]
     if not cols:
         return np.nan
-    p = prices[cols].iloc[::step]
-    b = prices[benchmark].iloc[::step]
-    k = max(1, round(horizon / step))
-    ar = (p.shift(-k) / p - 1.0).sub(b.shift(-k) / b - 1.0, axis=0)
+    p = prices[cols]
+    b = prices[benchmark]
+    ar = (p.shift(-horizon) / p - 1.0).sub(b.shift(-horizon) / b - 1.0, axis=0).iloc[::step]
     return float(np.nanmean(np.abs(ar.to_numpy())))
+
+
+def ticker_drift(prices, horizon, benchmark="SPY", step=5):
+    """Each ticker's average AR over ``horizon`` days across the whole sample.
+
+    Subtracting it gives mean-adjusted abnormal returns (MacKinlay 1997, section 4): a
+    name that beat SPY all period is not credited to the events on it. It uses the full
+    sample, so it is a benchmark choice for reading results, not a tradable signal.
+    """
+    b = prices[benchmark]
+    p = prices.drop(columns=benchmark)
+    ar = (p.shift(-horizon) / p - 1.0).sub(b.shift(-horizon) / b - 1.0, axis=0).iloc[::step]
+    return ar.mean()
 
 
 def _t_by_date(values, dates):
@@ -98,16 +110,19 @@ def _t_by_date(values, dates):
     return float(s.mean()), float(s.mean() / (s.std(ddof=1) / np.sqrt(len(s)))), len(s)
 
 
-def summarize(returns, horizon, by=("dataset",), prices=None, benchmark="SPY"):
+def summarize(returns, horizon, by=("dataset",), prices=None, benchmark="SPY", drift=None):
     """Per-group results at one horizon.
 
     Columns: ``n`` events, ``n_dates``; for directional events ``signed_mean``
     (mean of $d \\cdot AR$ over dates), ``signed_t``, ``hit_rate`` (share with $S > 0$);
     for all events ``abs_mean`` and, when ``prices`` is given, ``abs_ratio`` against
-    ``baseline_abs``.
+    ``baseline_abs``; when ``drift`` (``ticker_drift`` output) is given, also
+    ``adj_mean`` and ``adj_t``: the signed result after removing each ticker's drift.
     """
     col = f"ar_{horizon}"
     df = returns.dropna(subset=[col])
+    if drift is not None:
+        df = df.assign(adj=df[col] - df.ticker.map(drift).fillna(0.0).values)
     rows = []
     for key, g in df.groupby(list(by)):
         key = key if isinstance(key, tuple) else (key,)
@@ -119,6 +134,10 @@ def summarize(returns, horizon, by=("dataset",), prices=None, benchmark="SPY"):
         row.update(n_directional=len(d), n_dates=nd, signed_mean=m, signed_t=t,
                    hit_rate=float((signed > 0).mean()) if len(d) else np.nan,
                    abs_mean=float(g[col].abs().mean()))
+        if drift is not None:
+            am, at, _ = (_t_by_date((d.direction * d["adj"]).values, d.known_time.values)
+                         if len(d) else (np.nan, np.nan, 0))
+            row.update(adj_mean=am, adj_t=at)
         if prices is not None:
             base = baseline_abs(prices, g.ticker.unique(), horizon, benchmark)
             row["abs_ratio"] = row["abs_mean"] / base if base and base > 0 else np.nan
