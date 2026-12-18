@@ -111,6 +111,9 @@ def mock_lobbying(seed=45, n=140, history_days=360):
             "Ticker": ticker, "Date": _recent(rng, history_days),
             "Amount": int(rng.integers(10_000, 5_000_000)),
             "Client": f"{ticker} Inc.", "Issue": rng.choice(_ISSUES),
+            "Specific_Issue": (f"{bill[0]} - {bill[1]}" if (bill := next(
+                (b for b in _BILLS if ticker in b[2]), None)) and rng.random() < 0.5
+                else "General issues"),
         })
     return pd.DataFrame(rows)
 
@@ -196,4 +199,57 @@ def mock_patent_momentum(seed=49, history_days=400):
             level = 0.85 * level + rng.normal(0, 0.4)
             rows.append({"Ticker": t, "Date": m.date().isoformat(),
                          "Momentum": round(float(level), 4)})
+    return pd.DataFrame(rows)
+
+
+_BILLS = [
+    ("H.R.101", "Defense Readiness Act", ["LMT", "RTX", "NOC"]),
+    ("H.R.102", "Grid Modernization Act", ["GE", "CAT"]),
+    ("S.201", "AI Accountability Act", ["NVDA", "MSFT", "AAPL", "PLTR"]),
+    ("S.202", "Community Banking Relief Act", ["JPM"]),
+    ("H.R.103", "Aviation Safety Act", ["BA", "GE"]),
+    ("H.R.104", "Public Safety Technology Act", ["AXON", "PLTR"]),
+]
+_UPDATES = ["Referred to the House Committee on Energy and Commerce.",
+            "Reported by the Committee on Armed Services.",
+            "Passed House by recorded vote.",
+            "Became Public Law No: 119-12."]
+_SUMMARY_STAGES = ["Introduced in House", "Reported to House", "Passed House",
+                   "Passed Senate", "Public Law"]
+
+
+def mock_legislation(seed=50, history_days=300):
+    """Bills shaped like Quiver's ``live/legislation`` response, with lobbying links."""
+    rng = np.random.default_rng(seed)
+    rows = []
+    for bill_id, title, tickers in _BILLS:
+        action = _recent(rng, history_days, 5)
+        amounts = [float(rng.integers(50_000, 5_000_000)) for _ in tickers]
+        rows.append({
+            "billID": bill_id, "bill": title, "congress": "119",
+            "chamber": "House" if bill_id.startswith("H") else "Senate",
+            "actionDate": action.isoformat(), "updateDate": action.isoformat(),
+            "update": rng.choice(_UPDATES),
+            "lobbyists": "{" + ",".join(tickers) + "}",
+            "lobbyingAmounts": "{" + ",".join(str(a) for a in amounts) + "}",
+            "lobbyingCounts": str(len(tickers)),
+            "pageLink": "https://www.congress.gov/", "uploaded": date.today().isoformat(),
+        })
+    return pd.DataFrame(rows)
+
+
+def mock_bill_summaries(seed=51, history_days=300):
+    """CRS summaries shaped like Quiver's ``live/bill_summaries`` response."""
+    rng = np.random.default_rng(seed)
+    rows = []
+    for bill_id, title, _ in _BILLS:
+        kind, number = bill_id.replace(".", " ").rsplit(" ", 1)
+        rows.append({
+            "congress": 119, "billType": kind.replace(" ", ""), "number": number,
+            "title": title, "originChamber": "House" if kind.startswith("H") else "Senate",
+            "currentChamber": "Senate", "summary": f"<p>{title} summary.</p>",
+            "lastAction": rng.choice(_SUMMARY_STAGES),
+            "lastActionDate": _recent(rng, history_days, 5).isoformat(),
+            "url": "https://api.congress.gov/",
+        })
     return pd.DataFrame(rows)

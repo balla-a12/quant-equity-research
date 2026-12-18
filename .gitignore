@@ -22,3 +22,6 @@ __pycache__/
 
 # Notebook 09 pull cache
 data/cache/
+
+# Raw Quiver connector rows (Quiver text; this repo is public). Kept in the private project files.
+data/bills/connector_snapshot.json
