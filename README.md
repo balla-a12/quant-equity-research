@@ -26,6 +26,8 @@ This project tests whether the alternative-data signals behind popular congressi
 
 - On their own universe of 200 small names insiders actually bought in 2022, Form 4 purchases still show a flat rank IC ($t = 0.15$ to $0.29$ at 5 to 63 days). Clusters of two or more buyers and C-suite buyers average higher 21-day returns ($+3.1\%$ vs $+1.3\%$), in line with the literature, but those windows overlap and carry no t-statistic, so they stand as hypotheses. The top-decile backtest's $47.6\%$ CAGR is not credible: 71 of the 200 names could not be priced, so it sees survivors only.
 
+- Notebook `11` writes every dataset into one event-to-stock table (4.8 million events on 521 names, 2021 to December 2026), in the spirit of Quiver's bill-exposure dashboard. After removing each name's own drift against SPY, no dataset's direction clears $t = 3$ at 21 days. Congress purchases come closest ($+0.25\%$, $t = 1.29$); insider purchases, 13F changes, off-exchange extremes and contract awards are flat. Stocks did not move more than usual when a bill they lobbied on advanced (absolute-move ratio $0.83$ at 21 days). A dataset-balanced net exposure score ranks stocks weakly (IC $t = 1.06$ at 5 days, $0.82$ at 21).
+
 **Takeaway:** the signals are marginal as standalone alpha, so the repository's value is a rigorous, look-ahead-free testbed paired with a monitoring dashboard that presents each ranking alongside the evidence that earned it.
 
 ---
@@ -83,12 +85,14 @@ Each member's realized edge is estimated from the excess forward return of their
 
 ```
 src/quant_research/     installable package: ingestion, enrichment, signals (Quiver + classic benchmarks), backtest (engine, IC harness, factor adjustment), member_skill
-config/                 composite_weights.json (notebook 09) and scorecard.json (notebook 10)
+config/                 composite_weights.json (09), scorecard.json (10), exposure_scorecard.json (11)
+data/bills/labels.csv   direction labels for bill/ticker pairs (our own; Quiver's raw text is not committed)
 .github/workflows/      tests on every push and pull request, mock data only
 dashboard/              Streamlit app: app.py, panels.py, requirements.txt
 reference_data/         member net-worth reference table
 tests/                  unit tests for ingestion, signals, the backtest engine and harness, and the dashboard data layer
-01-10 notebooks         the research narrative, from signal construction to the scorecard
+01-11 notebooks         the research narrative, from signal construction to the exposure table
+docs/exposure.md        the event-to-stock exposure table: schema, bill links, math, failure modes
 ```
 
 | Notebook | Focus |
@@ -101,6 +105,7 @@ tests/                  unit tests for ingestion, signals, the backtest engine a
 | `08` | Conviction dashboard |
 | `09` | Trader-tier signals: per-signal IC, WSB short-horizon strategy, coverage-adjusted blend, out-of-sample weights |
 | `10` | One scorecard: alternative data against classic signals, information beyond them, and factor-adjusted alphas |
+| `11` | Event-to-stock exposure: every dataset in one event table, signed event study by dataset, bill stage changes for lobbying companies, net exposure IC, company card |
 
 ## Dashboard
 
